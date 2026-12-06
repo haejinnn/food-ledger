@@ -377,3 +377,45 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .past-batches b { grid-area: nm; font-size: 13.5px; }
 .past-batches .meta { grid-area: meta; font-size: 11.5px; color: var(--muted); }
 .past-batches .num { grid-area: num; font-size: 12.5px; font-weight: 700; }
+
+/* 영양 · 운동 */
+.item .meta .kc { color: var(--muted); }
+.thumb.wk { background: #E4F1E8; color: var(--accent); display: grid; place-items: center; }
+.health { display: flex; flex-direction: column; gap: 10px; }
+.health .hint { margin: 0; }
+.health .hint a { color: var(--accent); }
+.macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mac { display: flex; flex-direction: column; gap: 3px; }
+.mac .k { font-size: 11.5px; color: var(--muted); }
+.mac .v { font-size: 15px; font-weight: 700; }
+.mac .v small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.nutr-box { display: flex; flex-direction: column; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.nutr-box h3, .food-new b { margin: 0; font-size: 14px; }
+.nutr-box .hint { margin: 0; }
+.nutr-sum { font-size: 12.5px; font-weight: 700; color: var(--accent); text-align: right; }
+.dish-list { display: flex; flex-direction: column; gap: 6px; }
+.dish-list:empty, #dish-suggest:empty, #nutr-unknown:empty, #food-new:empty { display: none; }
+.dish-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px 64px 32px 24px; align-items: center; gap: 4px; }
+.dish-row .nm { font-size: 13.5px; font-weight: 500; display: flex; flex-direction: column; }
+.dish-row .nm small { font-size: 11px; color: var(--muted); font-weight: 400; }
+.dish-row .amt { text-align: center; font-weight: 700; font-size: 14px; }
+.dish-row .amt small { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 1px; }
+.dish-row .icon-btn.sm { width: 32px; height: 32px; }
+.pill.sm { min-height: 30px; padding: 0 11px; font-size: 11.5px; }
+.pill.sm small { color: var(--muted); font-size: 10.5px; }
+.chips.inline { display: inline-flex; vertical-align: middle; margin-left: 4px; }
+.nutr-manual summary { font-size: 12.5px; color: var(--accent); cursor: pointer; padding: 4px 0; }
+.nm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
+.nm-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; color: var(--muted); }
+.nm-grid .input { padding: 0 8px; text-align: right; }
+.food-new { display: flex; flex-direction: column; gap: 8px; background: #FAF8F4; border-radius: 12px; padding: 12px; }
+.batch-nutr { display: flex; flex-direction: column; gap: 6px; }
+.batch-nutr .hint b { color: var(--accent); }
+.h-xs { font-size: 13px; margin: 6px 0 0; }
+.chip small.block { display: block; font-size: 10.5px; font-weight: 400; opacity: .75; }
+.ratio-bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; margin: 10px 0 4px; }
+.ratio-bar i { display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; color: #fff; white-space: nowrap; }
+.cols2h { display: grid !important; grid-template-columns: 96px 96px; text-align: right; }
+.cost-h { font-size: 11px; border-bottom: 0; padding-bottom: 0; }
+.cost-h .cols2h span { color: var(--muted); }
+.m0 { margin: 0; }

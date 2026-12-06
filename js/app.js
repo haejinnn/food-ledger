@@ -3,6 +3,7 @@ import { MEALS, TYPES, CATS } from './store.js';
 import * as T from './stats.js';
 import * as Sync from './sync.js';
 import { drawWeekCard, ensureFonts } from './card.js';
+import * as N from './nutrition.js';
 
 // ---------- 공통 도구 ----------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -36,6 +37,7 @@ const P = {
   download: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>',
   share: '<path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
 };
 const STAR =
   '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" stroke="#C9A227" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
@@ -165,6 +167,7 @@ function renderHome() {
   const max = Math.max(...days.map((x) => x.total), 1);
   const top = days.reduce((a, b) => (b.total > a.total ? b : a));
   const dayWord = isToday ? '오늘' : '이날';
+  const wsToday = N.workoutsOn(d);
 
   let foot = '';
   if (!budget) foot = `<a class="sub foot" href="#settings">설정에서 한 달 예산을 정하면 남은 금액을 알려 드려요 ›</a>`;
@@ -201,6 +204,7 @@ function renderHome() {
     <div class="stat"><div class="k">1끼 평균</div><div class="v num">${ms.count ? won(ms.avg) : '–'}</div></div>
   </div>
 
+  ${healthCard(d, dayWord, isToday)}
   ${oldPantryNote()}
   <section class="sec">
     <div class="section-h"><h2>${dayWord} 먹은 것</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
@@ -209,6 +213,11 @@ function renderHome() {
         ? `<ul class="list">${list.map(mealItem).join('')}</ul>`
         : `<div class="empty">아직 기록이 없어요.<br>사진 한 장과 금액만 남겨도 충분해요.<div><button class="btn" data-action="add-meal">${svg(P.plus, 18, 2.2)}끼니 기록하기</button></div></div>`
     }
+  </section>
+
+  <section class="sec">
+    <div class="section-h"><h2>${dayWord} 운동</h2><button class="link-btn" data-action="add-workout">+ 운동 기록</button></div>
+    ${wsToday.length ? `<ul class="list">${wsToday.map(workoutItem).join('')}</ul>` : `<p class="hint">기록한 운동이 없어요.</p>`}
   </section>
 
   <section class="card">
@@ -230,12 +239,58 @@ function renderHome() {
   </section>`;
 }
 
+// 하루 영양: 먹은 열량·탄단지를 목표와 비교하고, 운동으로 쓴 열량도 함께 보여 줘요
+const MACROS = [
+  ['탄수화물', 'c', '#E8975A'],
+  ['단백질', 'p', '#2E7D4F'],
+  ['지방', 'f', '#8DB3E2'],
+];
+function healthCard(d, dayWord, isToday) {
+  const x = N.dayNutr(d);
+  const t = N.target();
+  if (!x.known && !x.burn && !t) return '';
+  const n = x.n;
+  const notes = [];
+  if (x.burn) notes.push(`운동으로 약 <b class="num">${fmt(x.burn)}kcal</b> 썼어요`);
+  if (t && x.known) {
+    const left = t.kcal + x.burn - n.kcal;
+    notes.push(left >= 0 ? `${isToday ? '' : '그날 '}목표까지 약 <b class="num">${fmt(left)}kcal</b> 남았어요` : `목표보다 약 <b class="num warn">${fmt(-left)}kcal</b> 더 먹었어요`);
+    if (n.p < t.p * 0.8) notes.push(`단백질이 <b class="num">${fmt(t.p - n.p)}g</b> 부족해요`);
+  }
+  if (x.missing) notes.push(`영양 정보가 없는 끼니 ${x.missing}개는 빠져 있어요`);
+  if (!t) notes.push(`<a href="#settings">설정에서 목표를 정하면 비교해 드려요 ›</a>`);
+  const pct = t ? Math.min(100, (n.kcal / t.kcal) * 100) : 0;
+  return `<section class="card health">
+    <div class="row"><h2 class="h-sm">${dayWord} 영양</h2><span><b class="num strong">${fmt(n.kcal) || 0}</b> <small class="muted">${t ? `/ ${fmt(t.kcal)} kcal` : 'kcal'}</small></span></div>
+    ${t ? `<div class="bar light"><i class="${n.kcal > t.kcal + x.burn ? 'over' : ''}" style="width:${pct}%"></i></div>` : ''}
+    <div class="macros">${MACROS.map(
+      ([l, k, col]) => `<div class="mac"><span class="k">${l}</span><span class="v num">${Math.round(n[k])}<small>${t ? ` / ${Math.round(t[k])}g` : 'g'}</small></span>${
+        t ? `<div class="meter"><i style="width:${Math.min(100, (n[k] / t[k]) * 100)}%;background:${col}"></i></div>` : ''
+      }</div>`,
+    ).join('')}</div>
+    ${notes.length ? `<p class="hint">${notes.join(' · ')}</p>` : ''}
+  </section>`;
+}
+
+function workoutItem(w) {
+  const kc = N.burned(w);
+  const bits = [N.LEVELS[(Number(w.level) || 2) - 1], `${Number(w.min) || 0}분`];
+  if (Number(w.km)) bits.push(`${w.km}km`);
+  const pace = N.pace(w);
+  if (pace) bits.push(pace);
+  return `<li><button class="item" data-action="edit-workout" data-id="${esc(w.id)}">
+    <span class="thumb wk">${svg(P.pulse, 20)}</span>
+    <span class="main"><span class="meta">${esc(bits.join(' · '))}</span><span class="title">${esc(N.workoutName(w))}</span></span>
+    <span class="amt"><b class="num">${kc ? `${fmt(kc)}kcal` : '–'}</b><small>소모</small></span>
+  </button></li>`;
+}
+
 function mealItem(m) {
   const ty = TYPES[m.type] || TYPES.home;
   return `<li><button class="item" data-action="edit-meal" data-id="${esc(m.id)}">
     <span class="thumb" ${m.photo && safeId(m.photo) ? `data-photo="${esc(m.photo)}"` : ''}>${svg(P.camera, 20)}</span>
     <span class="main">
-      <span class="meta">${esc(m.meal)}${badge(ty)}${m.rating ? `<span class="rate">★ ${Number(m.rating)}</span>` : ''}</span>
+      <span class="meta">${esc(m.meal)}${badge(ty)}${m.rating ? `<span class="rate">★ ${Number(m.rating)}</span>` : ''}${m.nutr ? `<span class="kc num">${fmt(m.nutr.kcal)}kcal</span>` : ''}</span>
       <span class="title">${esc(m.menu || ty.label)}</span>
     </span>
     <span class="amt"><b class="num">${won(m.cost)}</b><small>${m.batchId ? '대량 조리 몫' : m.type === 'home' ? '재료 원가' : '결제'}</small></span>
@@ -471,6 +526,60 @@ function batchReport(month, deliveryAvg) {
   </section>`;
 }
 
+function nutritionReport(month) {
+  const x = N.monthNutr(month);
+  if (!x.known) return '';
+  const t = x.target;
+  const sh = x.share || [0, 0, 0];
+  const cols = MACROS.map((m) => m[2]);
+  const costCard = x.cost.length
+    ? `<section class="card">
+    <h2 class="h-sm">식비로 본 영양</h2>
+    <div class="kv cost-h"><span></span><span class="cols2h"><span>단백질 10g당</span><span>1,000kcal당</span></span></div>
+    ${x.cost
+      .map(
+        (r, i) => `<div class="kv ${i === x.cost.length - 1 ? 'last' : ''}"><span>${r.label} <small class="muted">${r.n}끼</small></span><span class="cols2h"><b class="num">${r.per10p ? won(r.per10p) : '–'}</b><b class="num">${won(r.per1000)}</b></span></div>`,
+      )
+      .join('')}
+    <p class="hint">영양 정보와 금액이 함께 있는 끼니만 계산했어요. 집밥은 재료 원가 기준이에요.</p>
+  </section>`
+    : '';
+  return `<section class="card">
+    <h2 class="h-sm">영양</h2>
+    <div class="kv"><span>하루 평균 열량</span><span><b class="num">${fmt(x.avg.kcal)}kcal</b>${t ? ` <small class="muted">/ 목표 ${fmt(t.kcal)}</small>` : ''}</span></div>
+    <div class="kv"><span>하루 평균 탄 · 단 · 지</span><span class="num">${Math.round(x.avg.c)} · ${Math.round(x.avg.p)} · ${Math.round(x.avg.f)}g</span></div>
+    <div class="ratio-bar" role="img" aria-label="열량 비율 탄수화물 ${sh[0]}%, 단백질 ${sh[1]}%, 지방 ${sh[2]}%">${['탄', '단', '지']
+      .map((l, i) => (sh[i] ? `<i style="width:${sh[i]}%;background:${cols[i]}">${sh[i] >= 12 ? `${l} ${sh[i]}%` : ''}</i>` : ''))
+      .join('')}</div>
+    ${t ? `<p class="hint m0">목표 비율 ${t.ratio.join(' : ')}</p>` : ''}
+    ${t ? `<div class="kv last"><span>단백질 목표 채운 날</span><span><b>${x.proteinDays}</b> / ${x.days}일</span></div>` : ''}
+    <p class="hint">영양 정보가 있는 끼니 ${x.known}/${x.count}개 · ${x.days}일 기준 추정치예요.</p>
+  </section>
+  ${costCard}`;
+}
+
+function workoutReport(month) {
+  const x = N.monthWorkouts(month);
+  if (!x.count) return '';
+  const max = Math.max(150, ...x.weeks.map((w) => w.min));
+  return `<section class="card">
+    <h2 class="h-sm">운동</h2>
+    <div class="kv"><span>운동한 날</span><span><b>${x.days}일</b> · ${x.count}번</span></div>
+    <div class="kv"><span>총 시간</span><span><b class="num">${fmt(x.min)}분</b>${x.kcal ? ` · 약 <b class="num">${fmt(x.kcal)}kcal</b> 소모` : ''}</span></div>
+    ${x.km ? `<div class="kv"><span>총 거리</span><span><b class="num">${+x.km.toFixed(1)}km</b></span></div>` : ''}
+    <div class="kv last"><span>많이 한 운동</span><span>${x.kinds
+      .slice(0, 3)
+      .map(([k, n]) => `${esc(k)} ${n}번`)
+      .join(' · ')}</span></div>
+    <div class="chart wide">${x.weeks
+      .map(
+        (w) => `<div class="col"><span class="vl num ${w.min >= 150 ? 'accent strong' : ''}">${w.min}분</span><span class="b ${w.min >= 150 ? 'hi' : ''}" style="height:${Math.round((w.min / max) * 70)}px"></span><span class="lb">${w.label}</span></div>`,
+      )
+      .join('')}</div>
+    <p class="hint">일주일에 150분(보통 강도)이 일반적인 권장량이에요.</p>
+  </section>`;
+}
+
 // 사용자가 둘 이상이면 리포트 위에 '우리 집 전체'를 보여 줘요
 function householdSection(month) {
   const ps = S.profiles();
@@ -523,7 +632,7 @@ function renderReport() {
   ${stepper('month', T.monthLongLabel(month), '이전 달', '다음 달', month >= t.slice(0, 7))}
   ${householdSection(month)}`;
 
-  if (!sp.count && !ms.count) {
+  if (!sp.count && !ms.count && !N.workoutsIn(month).length) {
     return head + `<div class="empty">${T.monthLongLabel(month)}에는 아직 기록이 없어요.</div>`;
   }
 
@@ -590,6 +699,10 @@ function renderReport() {
 
   ${batchReport(month, deliveryAvg)}
 
+  ${nutritionReport(month)}
+
+  ${workoutReport(month)}
+
   ${
     ms.cheapest
       ? `<section class="card">
@@ -630,6 +743,7 @@ function renderCard() {
   <div class="canvas-wrap"><canvas id="card-canvas" width="1080" height="1350" role="img" aria-label="주간 식비 영수증 미리보기"></canvas></div>
   <div class="field"><label for="c-goal">다음 주 목표</label><input id="c-goal" class="input" data-pref="goal" value="${esc(p.goal)}" placeholder="예) 배달 0회 · 7만원 이하" maxlength="40"></div>
   <div class="field"><label for="c-handle">인스타 계정</label><input id="c-handle" class="input" data-pref="handle" value="${esc(p.handle)}" placeholder="@my_food_ledger" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="30"></div>
+  <label class="switch"><span>영양·운동도 넣기<small>하루 평균 열량·단백질과 운동 시간을 카드에 함께 보여 줘요</small></span><input type="checkbox" data-cardopt="health" ${p.cardHealth ? 'checked' : ''}></label>
   <div class="grid2">
     <button class="btn" data-action="card-save">${svg(P.download, 18, 2)}이미지 저장</button>
     <button class="btn ghost" data-action="card-share">${svg(P.share, 18, 2)}공유하기</button>
@@ -642,10 +756,10 @@ async function paintCard() {
   const token = ++paintToken;
   const w = T.weekCard(state.week);
   const p = S.prefs();
-  await ensureFonts(['이번 주 식비 영수증 합계 끼 1끼 평균 집밥 비율 최저 한 끼 다음 주 목표 기록 없음 외식 배달 카페 편의점 월화수목금토일', p.goal || '목표를 적어 보세요']);
+  await ensureFonts(['이번 주 식비 영수증 합계 끼 1끼 평균 집밥 비율 최저 한 끼 다음 주 목표 기록 없음 외식 배달 카페 편의점 월화수목금토일 하루 열량 단백질 운동 분 회', p.goal || '목표를 적어 보세요']);
   const canvas = $('#card-canvas');
   if (!canvas || token !== paintToken) return;
-  drawWeekCard(canvas, w, { goal: p.goal, handle: p.handle });
+  drawWeekCard(canvas, w, { goal: p.goal, handle: p.handle, health: p.cardHealth ? N.weekHealth(state.week) : null });
 }
 
 function cardFile() {
@@ -662,6 +776,69 @@ function syncStatusText() {
   if (st.state === 'error') return `동기화 실패: ${st.message}`;
   const last = S.getSettings().lastSync;
   return last ? `연결됨 · 마지막 동기화 ${new Date(last).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '연결됨';
+}
+
+const targetHint = (sug) => (sug ? `비워 두면 추천값 ${fmt(sug)}kcal를 써요.` : '몸무게·키·나이를 적으면 추천값을 계산해 드려요.');
+const targetSum = (t) => (t ? `하루 목표: <b>${fmt(t.kcal)}kcal</b> · 탄수화물 ${fmt(t.c)}g · 단백질 ${fmt(t.p)}g · 지방 ${fmt(t.f)}g` : '');
+// 입력 중에는 화면을 다시 그리지 않고 추천값 글자만 바꿔요 (다음 칸으로 넘어갈 때 포커스 유지)
+function updateBodyHints() {
+  const sug = N.suggestKcal();
+  const k = $('#t-kcal');
+  if (!k) return;
+  k.placeholder = sug ? `추천 ${fmt(sug)}` : '예) 1,800';
+  $('#t-hint').textContent = targetHint(sug);
+  $('#t-sum').innerHTML = targetSum(N.target());
+}
+
+function bodySection() {
+  const b = N.body();
+  const tp = N.targetPref();
+  const sug = N.suggestKcal();
+  const t = N.target();
+  const ratio = tp.ratio || N.RATIOS[0][0];
+  const mode = tp.mode || 'keep';
+  const mine = S.foods();
+  return `<section class="card form-card">
+    <h2 class="h-sm">몸 · 영양 목표</h2>
+    <p class="hint">몸무게는 운동 소모 칼로리에, 키·나이·성별은 하루 권장 열량 추천에 써요. 모두 선택이고, 이 사용자 기록과 함께 저장돼요.</p>
+    <div class="grid3">
+      <div class="field"><label for="b-weight">몸무게 kg</label><input id="b-weight" class="input num" inputmode="decimal" data-body="weight" value="${esc(String(b.weight || ''))}"></div>
+      <div class="field"><label for="b-height">키 cm</label><input id="b-height" class="input num" inputmode="decimal" data-body="height" value="${esc(String(b.height || ''))}"></div>
+      <div class="field"><label for="b-age">나이</label><input id="b-age" class="input num" inputmode="numeric" data-body="age" value="${esc(String(b.age || ''))}"></div>
+    </div>
+    <fieldset><legend>성별</legend><div class="seg cols3">${[
+      ['f', '여성'],
+      ['m', '남성'],
+      ['', '선택 안 함'],
+    ]
+      .map(([v, l]) => `<button class="chip" data-action="set-body" data-k="sex" data-val="${v}" aria-pressed="${(b.sex || '') === v}">${l}</button>`)
+      .join('')}</div></fieldset>
+    <div class="field"><label for="b-act">평소 활동량</label><select id="b-act" class="input" data-body="activity">${N.ACTIVITY.map(
+      ([v, l]) => `<option value="${v}" ${Number(b.activity || 1.375) === v ? 'selected' : ''}>${l}</option>`,
+    ).join('')}</select></div>
+    <fieldset><legend>목표</legend><div class="seg cols3">${N.GOAL_MODES.map(
+      ([v, l]) => `<button class="chip" data-action="set-target" data-k="mode" data-val="${v}" aria-pressed="${mode === v}">${l}</button>`,
+    ).join('')}</div></fieldset>
+    <div class="field"><label for="t-kcal">하루 목표 열량 kcal</label>
+      <input id="t-kcal" class="input num" inputmode="numeric" data-target="kcal" value="${tp.kcal ? fmt(tp.kcal) : ''}" placeholder="${sug ? `추천 ${fmt(sug)}` : '예) 1,800'}">
+      <p class="hint" id="t-hint">${targetHint(sug)}</p>
+    </div>
+    <fieldset><legend>탄단지 비율 (열량 기준)</legend><div class="seg cols3">${N.RATIOS.map(
+      ([v, l]) => `<button class="chip" data-action="set-target" data-k="ratio" data-val="${v}" aria-pressed="${ratio === v}">${l}<small class="block">${v.replace(/:/g, ' : ')}</small></button>`,
+    ).join('')}</div></fieldset>
+    <p class="hint" id="t-sum">${targetSum(t)}</p>
+    <button class="btn ghost" data-action="nutr-backfill">지난 끼니 영양 계산하기</button>
+    <p class="hint">재료·음식으로 계산할 수 있는 지난 기록에 영양 정보를 채워요. 직접 적은 값은 그대로 둬요.</p>
+    ${
+      mine.length
+        ? `<h3 class="h-xs">내가 적은 영양 정보</h3><ul class="tpl-list">${mine
+            .map(
+              (x) => `<li><span><b>${esc(x.name)}</b><small class="muted">${x.per === 'ea' ? '1개당' : '100g당'} ${fmt(x.kcal)}kcal · 탄 ${x.c} · 단 ${x.p} · 지 ${x.f}</small></span><button class="icon-btn plain sm" data-action="del-food" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 지우기">${svg(P.close, 14)}</button></li>`,
+            )
+            .join('')}</ul>`
+        : ''
+    }
+  </section>`;
 }
 
 function renderSettings() {
@@ -686,6 +863,8 @@ function renderSettings() {
       <div class="money"><span>₩</span><input id="s-budget" inputmode="numeric" data-setpref="budget" value="${fmt(p.budget)}" placeholder="300,000"></div>
     </div>
   </section>
+
+  ${bodySection()}
 
   ${
     S.templates().length
@@ -729,6 +908,7 @@ function renderSettings() {
       <button class="btn ghost" data-action="export-csv-meals">끼니 CSV</button>
       <button class="btn ghost" data-action="export-csv-spend">지출 CSV</button>
     </div>
+    <button class="btn ghost" data-action="export-csv-workouts">운동 CSV</button>
     <p class="hint">CSV는 엑셀·구글 시트에서 열 수 있어요. 백업 파일에는 사진이 들어가지 않아요.</p>
   </section>
 
@@ -800,6 +980,7 @@ function openMeal(id) {
       : { date: state.date, meal: state.date === T.today() ? guessMeal() : '점심', type: 'home', menu: '', cost: 0, ingredients: [], rating: 0, memo: '', photo: null, inCard: true },
   };
   F.d.ingredients = Array.isArray(F.d.ingredients) ? F.d.ingredients : [];
+  F.d.dishes = Array.isArray(F.d.dishes) ? F.d.dishes : [];
   const d = F.d;
   const menus = T.recentValues(S.meals(), 'menu');
   const groc = [...new Set(T.purchasedItems().map((x) => x.name))];
@@ -869,6 +1050,28 @@ function openMeal(id) {
       <div class="money"><span>₩</span><input id="f-amount" data-f="cost" inputmode="numeric" placeholder="0" value="${fmt(d.cost)}"></div>
       <p class="hint">배달·외식·편의점·카페 금액은 가계부 지출에 자동으로 들어가요.</p>
     </div>
+
+    <section class="nutr-box" id="nutr-box">
+      <div class="row"><h3>영양</h3><span class="nutr-sum num" id="nutr-sum"></span></div>
+      <p class="hint" id="nutr-src"></p>
+      <div id="nutr-unknown"></div>
+      <div id="food-new"></div>
+      <div class="dish-list" id="dish-list"></div>
+      <div class="chips" id="dish-suggest"></div>
+      <input class="input" id="dish-search" placeholder="음식 찾아 더하기 (예: 공기밥, 짜장면)" autocomplete="off" aria-label="음식 찾아 더하기">
+      <ul class="pick-list" id="dish-results" hidden></ul>
+      <details class="nutr-manual" ${d.nutrManual && Number(d.nutrManual.kcal) ? 'open' : ''}><summary>직접 적기</summary>
+        <div class="nm-grid">${[
+          ['kcal', '열량 kcal'],
+          ['c', '탄수화물 g'],
+          ['p', '단백질 g'],
+          ['f', '지방 g'],
+        ]
+          .map(([k, l]) => `<label><span>${l}</span><input class="input num" data-nm="${k}" inputmode="decimal" value="${d.nutrManual && d.nutrManual[k] !== undefined && d.nutrManual[k] !== '' ? esc(String(d.nutrManual[k])) : ''}"></label>`)
+          .join('')}</div>
+        <p class="hint">열량을 적으면 자동 계산 대신 이 값을 써요. 비우면 다시 자동으로 계산해요.</p>
+      </details>
+    </section>
 
     <div class="field"><span class="lbl" id="lbl-rate">만족도</span>
       <div class="stars" role="group" aria-labelledby="lbl-rate">${[1, 2, 3, 4, 5]
@@ -965,6 +1168,7 @@ function refreshMeal() {
     if (i !== document.activeElement) i.value = fmt(d.cost);
   });
   $$('.star', sheet).forEach((s) => s.classList.toggle('on', Number(s.dataset.n) <= (d.rating || 0)));
+  renderNutr();
   const pick = $('#photo-pick', sheet);
   const hasPhoto = !!F.photoBlob || (!!d.photo && !F.photoRemoved);
   $('#photo-remove', sheet).hidden = !hasPhoto;
@@ -980,6 +1184,89 @@ function refreshMeal() {
     pick.style.backgroundImage = '';
     pick.classList.remove('has');
   }
+}
+
+const SRC_TEXT = { manual: '직접 적은 값', batch: '대량 조리 한 끼 몫', ing: '재료와 쓴 양으로 계산', dish: '고른 음식 1인분 기준' };
+
+// 계산하지 못한 재료: 표에 없으면 눌러서 직접 적고, 양을 모르면 알려만 줘요
+function unknownHtml(unknown) {
+  const noFood = unknown.filter((x) => x.why === 'food');
+  const noQty = unknown.filter((x) => x.why === 'qty');
+  return [
+    noFood.length
+      ? `<p class="hint">영양 정보가 없는 재료 <span class="chips inline">${noFood
+          .map((x) => `<button type="button" class="pill sm" data-action="food-new" data-name="${esc(x.name)}" data-size="${esc(x.size)}">${esc(x.name)} +</button>`)
+          .join('')}</span></p>`
+      : '',
+    noQty.length ? `<p class="hint">용량을 몰라 빠진 재료: ${noQty.map((x) => esc(x.name)).join(', ')}</p>` : '',
+  ].join('');
+}
+
+function renderFoodNew() {
+  const box = $('#food-new', sheet);
+  if (!box) return;
+  const x = F.foodNew;
+  if (!x) return (box.innerHTML = '');
+  box.innerHTML = `<div class="food-new">
+    <div class="row"><b>${esc(x.name)}</b><div class="seg one-line">${[
+      ['100g', '100g당'],
+      ['ea', '1개당'],
+    ]
+      .map(([v, l]) => `<button type="button" class="pill sm" data-action="food-per" data-val="${v}" aria-pressed="${x.per === v}">${l}</button>`)
+      .join('')}</div></div>
+    <div class="nm-grid">${[
+      ['kcal', '열량 kcal'],
+      ['c', '탄수화물 g'],
+      ['p', '단백질 g'],
+      ['f', '지방 g'],
+    ]
+      .map(([k, l]) => `<label><span>${l}</span><input class="input num" data-fn="${k}" inputmode="decimal" value="${x[k] ?? ''}"></label>`)
+      .join('')}</div>
+    <p class="hint">포장지 영양성분표를 보고 적어 주세요. 다음부터는 이 이름을 자동으로 계산해요.</p>
+    <div class="grid2"><button type="button" class="btn ghost" data-action="food-cancel">취소</button><button type="button" class="btn" data-action="food-save">저장</button></div>
+  </div>`;
+  $('[data-fn="kcal"]', box).focus();
+}
+
+function renderNutr() {
+  if (!$('#nutr-box', sheet)) return;
+  const d = F.d;
+  const r = N.mealNutr(d);
+  $('#nutr-sum', sheet).textContent = r.n ? N.nutrText(r.n, r.src !== 'manual') : '–';
+  const hasBase = !!d.batchId || (d.type === 'home' && d.ingredients.length);
+  $('#nutr-src', sheet).textContent = r.n
+    ? `${SRC_TEXT[r.src] || ''}${r.src !== 'manual' && d.dishes.length && r.src !== 'dish' ? ' + 고른 음식' : ''} · 추정치예요`
+    : hasBase
+      ? '재료 용량을 알면 자동으로 계산해요. 아래에서 음식을 고르거나 직접 적어도 돼요.'
+      : '메뉴에 맞는 음식을 고르면 1인분 기준으로 계산해요.';
+  $('#nutr-unknown', sheet).innerHTML = r.src === 'manual' ? '' : unknownHtml(r.unknown);
+  $('#dish-list', sheet).innerHTML = d.dishes
+    .map((x, i) => {
+      const dish = N.getDish(x.name);
+      if (!dish) return '';
+      const amt = Number(x.amt) || 1;
+      return `<div class="dish-row" data-i="${i}"><span class="nm">${esc(dish.name)}<small>${fmt(dish.kcal * amt)}kcal</small></span>
+        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="-0.5" aria-label="양 줄이기">−</button>
+        <span class="amt num">${amt}<small>${esc(dish.unit)}</small></span>
+        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="0.5" aria-label="양 늘리기">+</button>
+        <button type="button" class="icon-btn plain sm" data-action="dish-del" aria-label="${esc(dish.name)} 빼기">${svg(P.close, 14)}</button></div>`;
+    })
+    .join('');
+  const added = new Set(d.dishes.map((x) => x.name));
+  const sug = (hasBase ? [N.getDish('공기밥')] : N.suggestDishes(d.menu)).filter((x) => x && !added.has(x.name));
+  $('#dish-suggest', sheet).innerHTML = r.src === 'manual' ? '' : sug.map((x) => `<button type="button" class="pill sm" data-action="dish-add" data-name="${esc(x.name)}">+ ${esc(x.name)} <small>${fmt(x.kcal)}kcal</small></button>`).join('');
+}
+
+function renderDishResults() {
+  const box = $('#dish-results', sheet);
+  const q = $('#dish-search', sheet).value;
+  const list = N.searchDishes(q);
+  box.hidden = !q.trim();
+  box.innerHTML = list.length
+    ? list
+        .map((x) => `<li><button type="button" class="pick" data-action="dish-add" data-name="${esc(x.name)}"><span class="nm">${esc(x.name)}</span><small>1${esc(x.unit)}</small><span class="num">${fmt(x.kcal)}kcal</span></button></li>`)
+        .join('')
+    : `<li class="hint empty">찾는 음식이 없어요. '직접 적기'를 이용해 주세요</li>`;
 }
 
 async function saveMeal() {
@@ -998,6 +1285,16 @@ async function saveMeal() {
     d.ingredients = [];
   }
   const prevBatch = F.prevBatch;
+  d.dishes = (d.dishes || []).filter((x) => N.getDish(x.name));
+  if (!d.nutrManual || !Number(d.nutrManual.kcal)) delete d.nutrManual;
+  const nr = N.mealNutr(d);
+  if (nr.n) {
+    d.nutr = nr.n;
+    d.nutrSrc = nr.src;
+  } else {
+    delete d.nutr;
+    delete d.nutrSrc;
+  }
   d.menu = (d.menu || '').trim();
   d.cost = Number(d.cost) || 0;
   if (F.photoBlob) {
@@ -1021,6 +1318,8 @@ async function saveMeal() {
       type: d.type,
       cost: d.type === 'home' ? 0 : d.cost,
       ingredients: d.ingredients.map(({ name, size, price, portion, used }) => ({ name, size: size || '', price, portion: portion || 1, used: used || '' })),
+      dishes: d.dishes,
+      ...(d.nutrManual ? { nutrManual: d.nutrManual } : {}),
     });
   }
   S.upsert('meals', d);
@@ -1039,7 +1338,12 @@ function settleBatch(id) {
   if (!b.closed && eaten.length >= servings) b = S.upsert('batches', { ...b, closed: 'eaten', closedAt: T.today() });
   else if (b.closed === 'eaten' && eaten.length < servings) b = S.upsert('batches', { ...b, closed: false, closedAt: '' });
   const per = Math.round(T.batchInfo(b).per);
-  for (const m of eaten) if (Number(m.cost) !== per) S.upsert('meals', { ...m, cost: per });
+  for (const m of eaten) {
+    const nr = N.mealNutr(m);
+    const nutr = nr.n || undefined;
+    const same = JSON.stringify(nutr || null) === JSON.stringify(m.nutr || null);
+    if (Number(m.cost) !== per || !same) S.upsert('meals', { ...m, cost: per, nutr, nutrSrc: nr.n ? nr.src : undefined });
+  }
 }
 
 function openBatch(id) {
@@ -1085,6 +1389,7 @@ function openBatch(id) {
       </div>
       <div class="row total"><span>재료비 합계</span><b class="num" id="home-total"></b></div>
       <datalist id="dl-groc">${groc.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+      <div class="batch-nutr"><span class="hint" id="nutr-sum"></span><div id="nutr-unknown"></div><div id="food-new"></div></div>
     </section>
     <div class="field"><label for="b-serv">몇 끼 분량</label>
       <div class="serv-row">
@@ -1123,6 +1428,14 @@ function refreshBatch() {
   const c = $('#b-cost', sheet);
   if (c !== document.activeElement) c.value = fmt(d.cost);
   $('#b-per', sheet).textContent = `한 끼 ${won((Number(d.cost) || 0) / Math.max(1, num(d.servings)))}`;
+  const r = N.ingredientsNutr(d.ingredients);
+  const sv = Math.max(1, num(d.servings));
+  $('#nutr-sum', sheet).innerHTML = r.n
+    ? `영양 전체 ${N.kcalText(r.n.kcal)} · 한 끼 약 <b>${N.nutrText(N.roundN(N.addN(N.ZERO(), r.n, 1 / sv)), false)}</b>`
+    : d.ingredients.length
+      ? '재료 용량을 알면 영양도 자동으로 계산해요.'
+      : '';
+  $('#nutr-unknown', sheet).innerHTML = unknownHtml(r.unknown);
 }
 
 function saveBatch() {
@@ -1134,6 +1447,9 @@ function saveBatch() {
   if (d.ingredients.length) d.cost = ingCost(d.ingredients);
   d.cost = Number(d.cost) || 0;
   d.servings = Math.max(1, num(d.servings));
+  const nr = N.ingredientsNutr(d.ingredients);
+  if (nr.n) d.nutr = nr.n;
+  else delete d.nutr;
   const isNew = F.isNew;
   closeSheet();
   const saved = S.upsert('batches', d);
@@ -1152,6 +1468,106 @@ function useBatch(id) {
   $('#f-menu', sheet).value = b.menu;
   renderIngList();
   refreshMeal();
+}
+
+// ---------- 운동 기록 ----------
+function recentWorkouts() {
+  const seen = new Set();
+  const out = [];
+  for (const w of [...S.workouts()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))) {
+    const key = `${w.kind}|${w.name || ''}|${w.min}|${w.level}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(w);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+function openWorkout(id) {
+  const rec = id ? S.getWorkout(id) : null;
+  if (id && !rec) return toast('기록을 찾을 수 없어요');
+  F = {
+    kind: 'workout',
+    isNew: !rec,
+    d: rec ? structuredClone(rec) : { date: state.date, kind: '걷기', name: '', min: 30, level: '2', km: '', kcal: 0, kcalManual: false, memo: '' },
+  };
+  const d = F.d;
+  d.level = String(d.level || '2');
+  F.recent = F.isNew ? recentWorkouts() : [];
+  openSheet(`
+  <form class="sheet-form" data-form="workout" novalidate>
+    ${sheetHead(F.isNew ? '운동 기록' : '운동 수정', d.date)}
+    ${
+      F.recent.length
+        ? `<div class="field"><span class="lbl">지난 기록 불러오기</span><div class="chips scroll-line">${F.recent
+            .map((w, i) => `<button type="button" class="pill" data-action="use-recent-wk" data-i="${i}">${esc(N.workoutName(w))} ${Number(w.min) || 0}분</button>`)
+            .join('')}</div></div>`
+        : ''
+    }
+    <fieldset><legend>종류</legend>
+      <div class="chips">${N.WORKOUTS.map(([k]) => `<button type="button" class="pill" data-group="kind" data-val="${k}">${k}</button>`).join('')}</div>
+    </fieldset>
+    <div class="field" id="wk-name-f"><label for="w-name">운동 이름</label><input id="w-name" class="input" data-f="name" value="${esc(d.name || '')}" placeholder="예) 배드민턴, 클라이밍" maxlength="30"></div>
+    <div class="field"><label for="w-min">시간 (분)</label>
+      <div class="serv-row">
+        <button type="button" class="icon-btn" data-action="wk-min" data-n="-5" aria-label="5분 줄이기">−</button>
+        <input id="w-min" class="input num" data-f="min" inputmode="numeric" value="${Number(d.min) || ''}">
+        <button type="button" class="icon-btn" data-action="wk-min" data-n="5" aria-label="5분 늘리기">+</button>
+      </div>
+      <div class="chips">${[15, 30, 45, 60, 90].map((m) => `<button type="button" class="pill sm" data-action="wk-set-min" data-n="${m}">${m}분</button>`).join('')}</div>
+    </div>
+    <fieldset><legend>강도</legend>
+      <div class="seg cols3">${N.LEVELS.map((l, i) => `<button type="button" class="chip" data-group="level" data-val="${i + 1}">${l}</button>`).join('')}</div>
+    </fieldset>
+    <div class="field" id="wk-km-f"><label for="w-km">거리 (km · 선택)</label>
+      <input id="w-km" class="input num" data-f="km" inputmode="decimal" value="${esc(String(d.km || ''))}" placeholder="예) 5">
+      <p class="hint" id="wk-pace"></p>
+    </div>
+    <div class="field"><label for="w-kcal">소모 칼로리 (kcal)</label>
+      <input id="w-kcal" class="input num" data-f="wkcal" inputmode="numeric" value="${d.kcalManual ? esc(String(d.kcal)) : ''}">
+      <p class="hint" id="wk-kcal-hint"></p>
+    </div>
+    <div class="field"><label for="w-memo">메모</label>
+      <textarea id="w-memo" class="input" data-f="memo" rows="2" maxlength="300" placeholder="루틴, 컨디션…">${esc(d.memo || '')}</textarea>
+    </div>
+    <button type="submit" class="btn block">저장하기</button>
+    ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
+  </form>`);
+  refreshWorkout();
+}
+
+function refreshWorkout() {
+  const d = F.d;
+  $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(String(d[b.dataset.group]) === b.dataset.val)));
+  $('#wk-name-f', sheet).hidden = d.kind !== '기타';
+  $('#wk-km-f', sheet).hidden = !N.hasDistance(d.kind);
+  $('#wk-pace', sheet).textContent = N.pace(d) ? `페이스 ${N.pace(d)}` : '';
+  const auto = N.workoutKcal(d);
+  const w = Number(N.body().weight);
+  const inp = $('#w-kcal', sheet);
+  inp.placeholder = auto ? `약 ${fmt(auto)}` : '직접 적기';
+  $('#wk-kcal-hint', sheet).innerHTML = w
+    ? `비워 두면 몸무게 ${w}kg 기준으로 자동 계산해요 (약 ${fmt(auto)}kcal).`
+    : `<a href="#settings">설정에서 몸무게를 적으면</a> 자동으로 계산해요.`;
+}
+
+function saveWorkout() {
+  const d = F.d;
+  if (!d.date) return toast('날짜를 골라 주세요');
+  d.min = num(d.min);
+  if (!d.min) return toast('운동 시간을 적어 주세요');
+  d.level = Number(d.level) || 2;
+  d.km = N.hasDistance(d.kind) ? parseFloat(d.km) || '' : '';
+  if (d.kind !== '기타') d.name = '';
+  d.name = (d.name || '').trim();
+  d.memo = (d.memo || '').trim();
+  if (!d.kcalManual) d.kcal = N.workoutKcal(d);
+  state.date = d.date;
+  const isNew = F.isNew;
+  closeSheet();
+  S.upsert('workouts', d);
+  toast(isNew ? `${N.workoutName(d)} ${d.min}분을 기록했어요` : '수정했어요');
 }
 
 // ---------- 구매 기록 폼 ----------
@@ -1303,6 +1719,7 @@ sheet.addEventListener('submit', (e) => {
   if (!F) return;
   if (F.kind === 'meal') saveMeal();
   else if (F.kind === 'batch') saveBatch();
+  else if (F.kind === 'workout') saveWorkout();
   else savePurchase();
 });
 
@@ -1310,6 +1727,7 @@ function refreshForm() {
   if (!F) return;
   if (F.kind === 'meal') refreshMeal();
   else if (F.kind === 'batch') refreshBatch();
+  else if (F.kind === 'workout') refreshWorkout();
   else refreshPurchase();
 }
 
@@ -1338,6 +1756,17 @@ sheet.addEventListener('input', (e) => {
     return refreshForm();
   }
   if (el.id === 'ing-search') return renderPickList();
+  if (el.id === 'dish-search') return renderDishResults();
+  if (el.dataset.nm) {
+    const m = { ...(F.d.nutrManual || {}) };
+    m[el.dataset.nm] = el.value === '' ? '' : parseFloat(el.value) || 0;
+    F.d.nutrManual = m;
+    return renderNutr();
+  }
+  if (el.dataset.fn) {
+    F.foodNew[el.dataset.fn] = el.value === '' ? '' : parseFloat(el.value) || 0;
+    return;
+  }
   if (el.dataset.item) {
     const row = el.closest('.item-row');
     const it = F.d.items[Number(row.dataset.i)];
@@ -1355,7 +1784,11 @@ sheet.addEventListener('input', (e) => {
   } else if (f === 'inCard') F.d.inCard = el.checked;
   else if (f === 'saveTpl') return (F.saveTpl = el.checked);
   else if (f === 'servings') F.d.servings = num(el.value);
-  else F.d[f] = el.value;
+  else if (f === 'min') F.d.min = num(el.value);
+  else if (f === 'wkcal') {
+    F.d.kcalManual = el.value.trim() !== '';
+    F.d.kcal = num(el.value);
+  } else F.d[f] = el.value;
   refreshForm();
 });
 
@@ -1537,6 +1970,88 @@ document.addEventListener('click', async (e) => {
       return openMeal(btn.dataset.id);
     case 'add-purchase':
       return openPurchase();
+    case 'add-workout':
+      return openWorkout();
+    case 'edit-workout':
+      return openWorkout(btn.dataset.id);
+    case 'use-recent-wk': {
+      const w = F.recent[Number(btn.dataset.i)];
+      if (!w) return;
+      Object.assign(F.d, { kind: w.kind, name: w.name || '', min: w.min, level: String(w.level || 2), km: w.km || '', kcalManual: false, kcal: 0 });
+      $('#w-min', sheet).value = F.d.min;
+      $('#w-name', sheet).value = F.d.name;
+      $('#w-km', sheet).value = F.d.km;
+      $('#w-kcal', sheet).value = '';
+      return refreshWorkout();
+    }
+    case 'wk-min':
+    case 'wk-set-min':
+      F.d.min = Math.max(0, (a === 'wk-min' ? num(F.d.min) : 0) + n);
+      $('#w-min', sheet).value = F.d.min || '';
+      return refreshWorkout();
+    case 'dish-add': {
+      if (!F.d.dishes.some((x) => x.name === btn.dataset.name)) F.d.dishes.push({ name: btn.dataset.name, amt: 1 });
+      const sInp = $('#dish-search', sheet);
+      sInp.value = '';
+      $('#dish-results', sheet).hidden = true;
+      return renderNutr();
+    }
+    case 'dish-amt': {
+      const x = F.d.dishes[Number(btn.closest('.dish-row').dataset.i)];
+      x.amt = Math.max(0.5, Math.min(10, (Number(x.amt) || 1) + n));
+      return renderNutr();
+    }
+    case 'dish-del':
+      F.d.dishes.splice(Number(btn.closest('.dish-row').dataset.i), 1);
+      return renderNutr();
+    case 'food-new': {
+      const sz = T.parseSize(btn.dataset.size);
+      const old = S.foods().find((x) => x.name === btn.dataset.name);
+      F.foodNew = old ? { ...old } : { name: btn.dataset.name, per: sz && sz.kind === 'ea' ? 'ea' : '100g', kcal: '', c: '', p: '', f: '' };
+      return renderFoodNew();
+    }
+    case 'food-per':
+      F.foodNew.per = btn.dataset.val;
+      return $$('[data-action="food-per"]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.val === F.foodNew.per)));
+    case 'food-cancel':
+      F.foodNew = null;
+      return renderFoodNew();
+    case 'food-save': {
+      const x = F.foodNew;
+      if (!x || !(Number(x.kcal) > 0)) return toast('열량(kcal)을 적어 주세요');
+      const old = S.foods().find((f) => f.name === x.name);
+      S.upsert('foods', { ...(old ? { id: old.id, createdAt: old.createdAt } : {}), name: x.name, per: x.per, kcal: Number(x.kcal), c: Number(x.c) || 0, p: Number(x.p) || 0, f: Number(x.f) || 0 });
+      F.foodNew = null;
+      renderFoodNew();
+      refreshForm();
+      return toast(`${x.name} 영양 정보를 저장했어요`);
+    }
+    case 'del-food': {
+      const x = S.foods().find((f) => f.id === btn.dataset.id);
+      if (!x || !confirm(`'${x.name}' 영양 정보를 지울까요?`)) return;
+      S.remove('foods', x.id);
+      return toast('지웠어요');
+    }
+    case 'set-body': {
+      S.setPref('body', { ...N.body(), [btn.dataset.k]: btn.dataset.val });
+      return;
+    }
+    case 'set-target': {
+      S.setPref('target', { ...N.targetPref(), [btn.dataset.k]: btn.dataset.val });
+      return;
+    }
+    case 'nutr-backfill': {
+      let n = 0;
+      for (const m of S.meals()) {
+        if (m.nutrSrc === 'manual') continue;
+        const r = N.mealNutr(m);
+        if (r.n && JSON.stringify(r.n) !== JSON.stringify(m.nutr || null)) {
+          S.upsert('meals', { ...m, nutr: r.n, nutrSrc: r.src });
+          n++;
+        }
+      }
+      return toast(n ? `${n}개 끼니의 영양을 계산했어요` : '새로 계산할 끼니가 없어요');
+    }
     case 'edit-purchase':
       return openPurchase(btn.dataset.id);
     case 'close':
@@ -1702,6 +2217,7 @@ document.addEventListener('click', async (e) => {
         return hit ? { ...g, price: hit.price, size: hit.size } : { ...g };
       });
       if (F.d.type !== 'home') F.d.cost = Number(t.cost) || 0;
+      F.d.dishes = (t.dishes || []).map((x) => ({ ...x }));
       $('#f-menu', sheet).value = t.menu;
       renderIngList();
       refreshForm();
@@ -1726,7 +2242,7 @@ document.addEventListener('click', async (e) => {
       const { kind, d } = F;
       if (kind === 'meal' && d.photo) S.deletePhoto(d.photo);
       closeSheet();
-      S.remove(kind === 'meal' ? 'meals' : kind === 'batch' ? 'batches' : 'purchases', d.id);
+      S.remove(kind === 'meal' ? 'meals' : kind === 'batch' ? 'batches' : kind === 'workout' ? 'workouts' : 'purchases', d.id);
       if (kind === 'meal' && d.batchId) settleBatch(d.batchId);
       return toast('삭제했어요');
     }
@@ -1789,7 +2305,7 @@ document.addEventListener('click', async (e) => {
       return download(blob, `food-ledger-backup-${T.today()}.json`);
     }
     case 'export-csv-meals': {
-      const rows = [['날짜', '끼니', '유형', '메뉴', '금액', '재료', '별점', '메모']];
+      const rows = [['날짜', '끼니', '유형', '메뉴', '금액', '재료', '별점', '메모', 'kcal', '탄수화물(g)', '단백질(g)', '지방(g)']];
       for (const m of [...S.meals()].sort((x, y) => (x.date < y.date ? -1 : 1)))
         rows.push([
           m.date,
@@ -1800,8 +2316,18 @@ document.addEventListener('click', async (e) => {
           (m.ingredients || []).map((i) => `${i.name}${i.used ? ` ${i.used}${sizeUnit(T.parseSize(i.size))}` : ''} ${Math.round(T.ingCost(i))}`).join(' / '),
           m.rating || '',
           m.memo,
+          m.nutr ? m.nutr.kcal : '',
+          m.nutr ? m.nutr.c : '',
+          m.nutr ? m.nutr.p : '',
+          m.nutr ? m.nutr.f : '',
         ]);
       return download(new Blob([csv(rows)], { type: 'text/csv' }), `food-ledger-meals-${T.today()}.csv`);
+    }
+    case 'export-csv-workouts': {
+      const rows = [['날짜', '운동', '시간(분)', '강도', '거리(km)', '소모(kcal)', '메모']];
+      for (const w of [...S.workouts()].sort((x, y) => (x.date < y.date ? -1 : 1)))
+        rows.push([w.date, N.workoutName(w), w.min, N.LEVELS[(Number(w.level) || 2) - 1], w.km || '', N.burned(w) || '', w.memo || '']);
+      return download(new Blob([csv(rows)], { type: 'text/csv' }), `food-ledger-workouts-${T.today()}.csv`);
     }
     case 'export-csv-spend': {
       const rows = [['날짜', '분류', '내용', '구매처', '금액', '출처']];
@@ -1835,6 +2361,21 @@ view.addEventListener('input', (e) => {
 
 view.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.body) {
+    const k = el.dataset.body;
+    const v = k === 'activity' ? Number(el.value) : parseFloat(el.value) || '';
+    S.setPref('body', { ...N.body(), [k]: v }, 'silent');
+    return updateBodyHints();
+  }
+  if (el.dataset.target) {
+    S.setPref('target', { ...N.targetPref(), kcal: num(el.value) || '' }, 'silent');
+    updateBodyHints();
+    return toast('목표를 저장했어요');
+  }
+  if (el.dataset.cardopt) {
+    S.setPref('cardHealth', el.checked, 'silent');
+    return paintCard();
+  }
   if (el.dataset.setpref === 'budget') {
     S.setPref('budget', num(el.value));
     return toast('예산을 저장했어요');

@@ -77,7 +77,8 @@ export function drawWeekCard(canvas, w, opt) {
   const x1 = 930;
   const L = 214;
   const R = 866;
-  const paperH = 990;
+  const hy = opt.health ? 96 : 0;
+  const paperH = 990 + hy;
   const y0 = Math.round((CARD_H - paperH - 16) / 2);
 
   // 종이 + 아래쪽 톱니 모양
@@ -146,22 +147,41 @@ export function drawWeekCard(canvas, w, opt) {
     text(ctx, k, bx + 18, y0 + 756, `400 20px ${KR}`, MUTED);
     text(ctx, v, bx + 18, y0 + 800, `700 34px ${NUM}`, c);
   });
-  dashed(ctx, L, R, y0 + 848);
+  // 영양·운동 (선택)
+  if (opt.health) {
+    const h = opt.health;
+    const hb = [
+      ['하루 평균 열량', h.days ? `${Math.round(h.kcal).toLocaleString('ko-KR')}kcal` : '–'],
+      ['하루 평균 단백질', h.days ? `${Math.round(h.p)}g` : '–'],
+      ['운동', h.count ? `${h.min}분 · ${h.count}회` : '–'],
+    ];
+    hb.forEach(([k, v], i) => {
+      const bx = L + i * (bw + gap);
+      ctx.fillStyle = '#EEF5F0';
+      roundRect(ctx, bx, y0 + 832, bw, 84, 16);
+      ctx.fill();
+      text(ctx, k, bx + 18, y0 + 864, `400 19px ${KR}`, MUTED);
+      ctx.font = `700 28px ${NUM}`;
+      text(ctx, fit(ctx, v, bw - 30), bx + 18, y0 + 902, `700 28px ${NUM}`, i === 2 ? accent : INK);
+    });
+  }
+  dashed(ctx, L, R, y0 + 848 + hy);
 
   // 다음 주 목표 + 바코드 + 계정
-  text(ctx, '다음 주 목표', L, y0 + 892, `400 22px ${KR}`, MUTED);
+  const fy = y0 + hy;
+  text(ctx, '다음 주 목표', L, fy + 892, `400 22px ${KR}`, MUTED);
   ctx.font = `700 34px ${KR}`;
-  text(ctx, fit(ctx, opt.goal || '목표를 적어 보세요', 430), L, y0 + 938, `700 34px ${KR}`, opt.goal ? INK : '#B8B2A5');
+  text(ctx, fit(ctx, opt.goal || '목표를 적어 보세요', 430), L, fy + 938, `700 34px ${KR}`, opt.goal ? INK : '#B8B2A5');
   const pattern = [3, 4, 1, 4, 5, 3, 2, 3, 1, 2, 4, 3, 1, 4, 3, 2, 5, 3, 1, 3, 2, 4, 1, 3, 3, 2, 1, 4, 2, 3, 4, 2, 1, 3, 2, 3];
   let bx = R - 180;
   ctx.fillStyle = INK;
   [...pattern, ...pattern].forEach((width, i) => {
-    if (i % 2 === 0 && bx + width <= R) ctx.fillRect(bx, y0 + 866, width, 56);
+    if (i % 2 === 0 && bx + width <= R) ctx.fillRect(bx, fy + 866, width, 56);
     bx += width;
   });
   if (opt.handle) {
     const handle = opt.handle.startsWith('@') ? opt.handle : '@' + opt.handle;
     ctx.font = `500 20px ${NUM}`;
-    text(ctx, fit(ctx, handle, 260), R, y0 + 952, `500 20px ${NUM}`, MUTED, 'right');
+    text(ctx, fit(ctx, handle, 260), R, fy + 952, `500 20px ${NUM}`, MUTED, 'right');
   }
 }
