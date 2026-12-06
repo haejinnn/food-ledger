@@ -325,3 +325,26 @@ export function weekHealth(ws) {
   }
   return { kcal: days ? tot.kcal / days : 0, p: days ? tot.p / days : 0, days, min, count };
 }
+
+/** 기간 요약 (홈 화면용): 기록한 날 기준 하루 평균 영양, 운동 시간·횟수·소모 열량 */
+export function rangeHealth(start, end) {
+  let tot = ZERO();
+  const days = new Set();
+  let min = 0;
+  let count = 0;
+  let kcal = 0;
+  for (let date = start; date <= end; date = addDays(date, 1)) {
+    for (const m of mealsOn(date))
+      if (m.nutr) {
+        tot = addN(tot, m.nutr);
+        days.add(date);
+      }
+    for (const w of workoutsOn(date)) {
+      min += Number(w.min) || 0;
+      kcal += burned(w);
+      count++;
+    }
+  }
+  const n = days.size;
+  return { avg: n ? roundN({ kcal: tot.kcal / n, c: tot.c / n, p: tot.p / n, f: tot.f / n }) : null, days: n, min, count, kcal };
+}

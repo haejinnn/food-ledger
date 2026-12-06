@@ -248,7 +248,6 @@ const MACROS = [
 function healthCard(d, dayWord, isToday) {
   const x = N.dayNutr(d);
   const t = N.target();
-  if (!x.known && !x.burn && !t) return '';
   const n = x.n;
   const notes = [];
   if (x.burn) notes.push(`운동으로 약 <b class="num">${fmt(x.burn)}kcal</b> 썼어요`);
@@ -257,9 +256,22 @@ function healthCard(d, dayWord, isToday) {
     notes.push(left >= 0 ? `${isToday ? '' : '그날 '}목표까지 약 <b class="num">${fmt(left)}kcal</b> 남았어요` : `목표보다 약 <b class="num warn">${fmt(-left)}kcal</b> 더 먹었어요`);
     if (n.p < t.p * 0.8) notes.push(`단백질이 <b class="num">${fmt(t.p - n.p)}g</b> 부족해요`);
   }
+  if (!x.count && !x.burn) notes.push('끼니를 기록하면 칼로리와 탄단지가 자동으로 계산돼요');
   if (x.missing) notes.push(`영양 정보가 없는 끼니 ${x.missing}개는 빠져 있어요`);
   if (!t) notes.push(`<a href="#settings">설정에서 목표를 정하면 비교해 드려요 ›</a>`);
   const pct = t ? Math.min(100, (n.kcal / t.kcal) * 100) : 0;
+
+  // 리포트처럼 이번 주·이번 달 평균과 운동도 함께
+  const ws = T.weekStart(d);
+  const week = N.rangeHealth(ws, T.addDays(ws, 6) > T.today() ? T.today() : T.addDays(ws, 6));
+  const month = d.slice(0, 7);
+  const mn = N.monthNutr(month);
+  const mw = N.monthWorkouts(month);
+  const avgCell = (label, a, days) =>
+    `<div class="hs"><span class="k">${label}</span>${
+      a ? `<b class="num">${fmt(a.kcal)}<small>kcal</small></b><small>탄 ${Math.round(a.c)} · 단 ${Math.round(a.p)} · 지 ${Math.round(a.f)} · ${days}일</small>` : `<b class="num muted">–</b><small>기록이 쌓이면 보여요</small>`
+    }</div>`;
+  const pDays = t && mn.days ? `<p class="hint">${T.monthLabel(month)} 단백질 목표 채운 날 <b>${mn.proteinDays}</b> / ${mn.days}일${mn.share ? ` · 열량 비율 탄 ${mn.share[0]} : 단 ${mn.share[1]} : 지 ${mn.share[2]}` : ''}</p>` : '';
   return `<section class="card health">
     <div class="row"><h2 class="h-sm">${dayWord} 영양</h2><span><b class="num strong">${fmt(n.kcal) || 0}</b> <small class="muted">${t ? `/ ${fmt(t.kcal)} kcal` : 'kcal'}</small></span></div>
     ${t ? `<div class="bar light"><i class="${n.kcal > t.kcal + x.burn ? 'over' : ''}" style="width:${pct}%"></i></div>` : ''}
@@ -269,6 +281,15 @@ function healthCard(d, dayWord, isToday) {
       }</div>`,
     ).join('')}</div>
     ${notes.length ? `<p class="hint">${notes.join(' · ')}</p>` : ''}
+    <div class="hstats">
+      ${avgCell('이번 주 하루 평균', week.avg, week.days)}
+      ${avgCell(`${T.monthLabel(month)} 하루 평균`, mn.avg, mn.days)}
+      <div class="hs"><span class="k">이번 주 운동</span>${
+        week.count ? `<b class="num">${fmt(week.min)}<small>분</small></b><small>${week.count}회${week.kcal ? ` · 약 ${fmt(week.kcal)}kcal` : ''} · ${T.monthLabel(month)} ${fmt(mw.min)}분</small>` : `<b class="num muted">–</b><small>${mw.count ? `${T.monthLabel(month)} ${fmt(mw.min)}분` : '운동을 기록해 보세요'}</small>`
+      }</div>
+    </div>
+    ${pDays}
+    <a class="more-link" href="#report">리포트에서 자세히 보기 ›</a>
   </section>`;
 }
 
