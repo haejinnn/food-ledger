@@ -1,5 +1,5 @@
 // 날짜 계산과 통계
-import { meals, purchases, MEALS, TYPES, CATS, TYPE_TO_CAT } from './store.js';
+import { meals, purchases, batches, MEALS, TYPES, CATS, TYPE_TO_CAT } from './store.js';
 
 export const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const pad = (n) => String(n).padStart(2, '0');
@@ -256,9 +256,8 @@ export function pantry() {
       const amount = s ? s.amount : 1;
       lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done ? 0 : amount, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
     }
-  const ms = meals()
-    .filter((m) => m.type === 'home')
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  // 집밥 재료와 대량 조리 재료를 날짜순으로 빼요 (대량 조리로 먹은 끼니는 재료가 없어서 두 번 빠지지 않아요)
+  const ms = [...meals().filter((m) => m.type === 'home'), ...batches()].sort((a, b) => (a.date < b.date ? -1 : 1));
   for (const m of ms)
     for (const g of m.ingredients || []) {
       const name = (g.name || '').trim();
@@ -280,6 +279,25 @@ export function pantry() {
     .map((l) => ({ ...l, age: Math.round((parse(t) - parse(l.date)) / 86400000) }))
     .sort((a, b) => b.age - a.age);
 }
+
+// ---- 대량 조리 ----
+// 열려 있는 동안은 '계획한 끼니 수'로 나누고, 끝나면 '실제로 먹은 끼니 수'로 다시 나눠요.
+export function batchInfo(b) {
+  const eaten = meals().filter((m) => m.batchId === b.id).length;
+  const servings = Math.max(1, Number(b.servings) || 1);
+  const cost = Number(b.cost) || 0;
+  const left = b.closed ? 0 : Math.max(0, servings - eaten);
+  const per = b.closed && eaten ? cost / eaten : cost / servings;
+  const age = Math.round((parse(today()) - parse(b.date)) / 86400000);
+  const limit = b.storage === 'freezer' ? 30 : 4;
+  return { eaten, servings, left, per, age, limit, old: !b.closed && age >= limit };
+}
+
+export const openBatches = () =>
+  batches()
+    .filter((b) => !b.closed)
+    .map((b) => ({ ...b, info: batchInfo(b) }))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
 
 /** 남은 양 글자: 1250g → 1.25kg, 비율 → 약 50% */
 export function amountText(v, kind, unit) {

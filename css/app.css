@@ -352,3 +352,28 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .tpl-list li:last-child { border-bottom: 0; }
 .tpl-list b { font-size: 13px; margin-right: 6px; }
 .tpl-list small { font-size: 11.5px; }
+
+/* 대량 조리 */
+.batch-pick { display: flex; flex-direction: column; gap: 6px; }
+.batch-pick .lbl { font-size: 12px; color: var(--muted); font-weight: 500; }
+.pill.ghost { border-style: dashed; color: var(--accent); }
+.batch-on { display: flex; align-items: center; gap: 10px; background: #E4F1E8; color: #22663F; border-radius: 12px; padding: 10px 12px; }
+.batch-on b { display: block; font-size: 14px; }
+.batch-on small { display: block; font-size: 11.5px; opacity: .85; }
+.seg.cols2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.serv-row { display: flex; align-items: center; gap: 8px; }
+.serv-row .input { width: 72px; text-align: center; font-weight: 700; }
+.serv-row .icon-btn { font-size: 20px; }
+.serv-row .per { margin-left: auto; color: var(--accent); font-size: 15px; }
+.pt-main.plain { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.pt-act { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.link-btn.tiny { font-size: 11px; color: var(--muted); min-height: 28px; padding: 4px 0; }
+
+.pantry-h { margin-top: 22px; }
+.past-batches { margin-top: 10px; }
+.past-batches summary { font-size: 12.5px; color: var(--muted); cursor: pointer; padding: 4px 0; }
+.past-batches ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.past-batches button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'nm num' 'meta num'; gap: 2px 10px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; color: inherit; cursor: pointer; }
+.past-batches b { grid-area: nm; font-size: 13.5px; }
+.past-batches .meta { grid-area: meta; font-size: 11.5px; color: var(--muted); }
+.past-batches .num { grid-area: num; font-size: 12.5px; font-weight: 700; }

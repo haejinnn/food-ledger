@@ -46,6 +46,7 @@ function normalize(d) {
     meals: Array.isArray(out.meals) ? out.meals : [],
     purchases: Array.isArray(out.purchases) ? out.purchases : [],
     templates: Array.isArray(out.templates) ? out.templates : [],
+    batches: Array.isArray(out.batches) ? out.batches : [],
     prefs: {
       budget: 300000,
       handle: '',
@@ -160,6 +161,8 @@ export const prefs = () => data.prefs;
 export const meals = () => data.meals.filter((m) => !m.deleted);
 export const purchases = () => data.purchases.filter((p) => !p.deleted);
 export const templates = () => data.templates.filter((t) => !t.deleted);
+export const batches = () => data.batches.filter((b) => !b.deleted);
+export const getBatch = (id) => batches().find((b) => b.id === id);
 export const getMeal = (id) => meals().find((m) => m.id === id);
 export const getPurchase = (id) => purchases().find((p) => p.id === id);
 
@@ -188,7 +191,7 @@ export function remove(kind, id) {
 
 export function removeAll() {
   const now = Date.now();
-  for (const kind of ['meals', 'purchases']) {
+  for (const kind of ['meals', 'purchases', 'batches']) {
     data[kind] = data[kind].map((r) => (r.deleted ? r : { id: r.id, createdAt: r.createdAt, deleted: true, updatedAt: now }));
   }
   save();
@@ -240,7 +243,7 @@ export function notify(reason) {
 function mergeCore(incoming) {
   const r = normalize(incoming);
   let changed = false;
-  for (const kind of ['meals', 'purchases', 'templates']) {
+  for (const kind of ['meals', 'purchases', 'templates', 'batches']) {
     const map = new Map(data[kind].map((x) => [x.id, x]));
     for (const rec of r[kind]) {
       if (!rec || !rec.id) continue;

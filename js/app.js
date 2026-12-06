@@ -238,7 +238,7 @@ function mealItem(m) {
       <span class="meta">${esc(m.meal)}${badge(ty)}${m.rating ? `<span class="rate">★ ${Number(m.rating)}</span>` : ''}</span>
       <span class="title">${esc(m.menu || ty.label)}</span>
     </span>
-    <span class="amt"><b class="num">${won(m.cost)}</b><small>${m.type === 'home' ? '재료 원가' : '결제'}</small></span>
+    <span class="amt"><b class="num">${won(m.cost)}</b><small>${m.batchId ? '대량 조리 몫' : m.type === 'home' ? '재료 원가' : '결제'}</small></span>
   </button></li>`;
 }
 
@@ -310,20 +310,68 @@ function renderSpendList() {
 
 function oldPantryNote() {
   const old = T.pantry().filter((l) => l.age >= 7);
-  if (!old.length) return '';
-  const uniq = [...new Set(old.map((l) => l.name))];
+  const oldB = T.openBatches().filter((b) => b.info.old);
+  if (!old.length && !oldB.length) return '';
+  const uniq = [...new Set([...oldB.map((b) => `${b.menu}(${b.info.age}일째)`), ...old.map((l) => l.name)])];
   const names = uniq.slice(0, 3).join(', ');
-  return `<button class="note-bar" data-action="goto-pantry">${svg(P.cart, 16, 2)}<span>산 지 오래된 재료: <b>${esc(names)}</b>${uniq.length > 3 ? ` 외 ${uniq.length - 3}개` : ''}</span><span class="go">›</span></button>`;
+  return `<button class="note-bar" data-action="goto-pantry">${svg(P.cart, 16, 2)}<span>오래된 재료·음식: <b>${esc(names)}</b>${uniq.length > 3 ? ` 외 ${uniq.length - 3}개` : ''}</span><span class="go">›</span></button>`;
 }
 
 // ---------- 냉장고 ----------
+function batchSection() {
+  const bs = T.openBatches();
+  return `<section class="sec">
+    <div class="section-h"><h2>만들어 둔 음식</h2><button class="link-btn" data-action="new-batch">+ 대량 조리 기록</button></div>
+    ${
+      bs.length
+        ? `<ul class="pantry">${bs
+            .map((b) => {
+              const i = b.info;
+              const age = i.age === 0 ? '오늘' : `${i.age}일 전`;
+              return `<li class="${i.old ? 'old' : ''}">
+          <button class="pt-main plain" data-action="edit-batch" data-id="${esc(b.id)}">
+            <div class="row"><b class="nm">${esc(b.menu)}</b><span class="num left">남은 ${i.left}끼 <small>/ ${i.servings}끼</small></span></div>
+            <div class="meter"><i style="width:${Math.max(4, (i.left / i.servings) * 100)}%"></i></div>
+            <span class="meta">${age} · ${b.storage === 'freezer' ? '냉동' : '냉장'} · 한 끼 ${won(i.per)}${i.old ? ` · <b class="warn">${b.storage === 'freezer' ? '한 달 넘음' : '빨리 먹어요'}</b>` : ''}</span>
+          </button>
+          <div class="pt-act">
+            <button class="btn sm" data-action="eat-batch" data-id="${esc(b.id)}">한 끼 먹기</button>
+            <button class="link-btn tiny" data-action="batch-discard" data-id="${esc(b.id)}">남은 건 버렸어요</button>
+          </div>
+        </li>`;
+            })
+            .join('')}</ul>`
+        : `<p class="hint">카레·볶음밥처럼 한 번에 만들어 여러 끼 나눠 먹는 음식을 기록하면, 끼니마다 한 끼 몫만 계산돼요.</p>`
+    }
+    ${pastBatches()}
+  </section>`;
+}
+
+// 다 먹었거나 버린 음식: 최근 것만 접어서 보여 주고, 누르면 고치거나 다시 열 수 있어요
+function pastBatches() {
+  const past = S.batches()
+    .filter((b) => b.closed)
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .slice(0, 10);
+  if (!past.length) return '';
+  return `<details class="past-batches"><summary>끝난 음식 ${past.length}</summary><ul>${past
+    .map((b) => {
+      const i = T.batchInfo(b);
+      return `<li><button class="plain" data-action="edit-batch" data-id="${esc(b.id)}">
+        <b>${esc(b.menu)}</b><span class="meta">${T.shortDay(b.date)} · ${i.eaten}/${i.servings}끼 먹음${b.closed === 'discarded' ? ' · 남은 건 버림' : ''}</span>
+        <span class="num">한 끼 ${won(i.per)}</span></button></li>`;
+    })
+    .join('')}</ul></details>`;
+}
+
 function renderPantry() {
   const lots = T.pantry();
   if (!lots.length)
-    return `<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
+    return `${batchSection()}<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
     <button class="btn block ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기 추가</button>`;
   const old = lots.filter((l) => l.age >= 7).length;
-  return `
+  return `${batchSection()}
+  <div class="section-h pantry-h"><h2>남은 재료</h2></div>
   <p class="hint">끼니 기록의 재료로 쓴 만큼 빠져요. 기록 없이 다 쓴 재료는 '다 썼어요'를 눌러 주세요.</p>
   ${old ? `<p class="warn-box small">산 지 일주일이 넘은 재료가 ${old}개 있어요. 먼저 써 볼까요?</p>` : ''}
   <ul class="pantry">${lots
@@ -407,6 +455,22 @@ function itemCell(i) {
 }
 
 // ---------- 월간 리포트 ----------
+// 이 달의 대량 조리 요약
+function batchReport(month, deliveryAvg) {
+  const made = S.batches().filter((b) => (b.date || '').startsWith(month));
+  const eaten = T.mealsIn(month).filter((m) => m.batchId);
+  if (!made.length && !eaten.length) return '';
+  const avg = eaten.length ? T.sum(eaten, (m) => m.cost) / eaten.length : 0;
+  const save = deliveryAvg > 0 && avg > 0 ? deliveryAvg - avg : 0;
+  const wasted = made.filter((b) => b.closed === 'discarded').length;
+  return `<section class="card">
+    <h2 class="h-sm">대량 조리</h2>
+    <div class="kv"><span>만든 횟수</span><span><b>${made.length}번</b>${wasted ? ` <small class="muted">(남겨서 버림 ${wasted}번)</small>` : ''}</span></div>
+    <div class="kv"><span>나눠 먹은 끼니</span><span><b>${eaten.length}끼</b> · 한 끼 평균 <b class="num">${won(avg)}</b></span></div>
+    ${save > 0 ? `<div class="kv last"><span>배달 1회 평균과 비교</span><span>한 끼에 <b class="num" style="color:var(--accent)">${won(save)}</b> 아꼈어요</span></div>` : ''}
+  </section>`;
+}
+
 // 사용자가 둘 이상이면 리포트 위에 '우리 집 전체'를 보여 줘요
 function householdSection(month) {
   const ps = S.profiles();
@@ -523,6 +587,8 @@ function renderReport() {
         : `<p class="summary sm">집밥과 배달 기록이 함께 쌓이면 '배달 1번 = 집밥 몇 끼'를 계산해 드려요.</p>`
     }
   </section>
+
+  ${batchReport(month, deliveryAvg)}
 
   ${
     ms.cheapest
@@ -738,9 +804,21 @@ function openMeal(id) {
   const menus = T.recentValues(S.meals(), 'menu');
   const groc = [...new Set(T.purchasedItems().map((x) => x.name))];
   const tpls = [...S.templates()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const bs = T.openBatches();
+  F.prevBatch = rec ? rec.batchId || null : null;
   openSheet(`
   <form class="sheet-form" data-form="meal" novalidate>
     ${sheetHead(F.isNew ? '끼니 기록' : '기록 수정', d.date)}
+    <div class="batch-pick" id="batch-pick">
+      <span class="lbl">만들어 둔 음식에서 한 끼</span>
+      <div class="chips scroll-line">${bs
+        .map((b) => `<button type="button" class="pill" data-action="use-batch" data-id="${esc(b.id)}">${esc(b.menu)} · 남은 ${b.info.left}끼</button>`)
+        .join('')}<button type="button" class="pill ghost" data-action="new-batch">+ 대량 조리 기록</button></div>
+    </div>
+    <div class="batch-on" id="batch-on" hidden>
+      <span class="grow"><b id="batch-on-name"></b><small id="batch-on-meta"></small></span>
+      <button type="button" class="link-btn" data-action="unuse-batch">연결 해제</button>
+    </div>
     <div class="photo-pick" id="photo-pick">${svg(P.camera, 28, 1.6)}<span>사진 추가 · 촬영 또는 앨범</span>
       <input type="file" accept="image/*" data-f="photo" aria-label="사진 선택"></div>
     <button type="button" class="link-btn danger-text self-start" data-action="remove-photo" id="photo-remove" hidden>사진 지우기</button>
@@ -801,7 +879,7 @@ function openMeal(id) {
       <textarea id="f-memo" class="input" data-f="memo" rows="2" placeholder="맛, 양, 다음엔 이렇게…" maxlength="300">${esc(d.memo)}</textarea>
     </div>
     <label class="switch"><span>인스타 카드에 포함하기</span><input type="checkbox" data-f="inCard" ${d.inCard !== false ? 'checked' : ''}></label>
-    <label class="switch"><span>자주 먹는 메뉴로 저장<small>메뉴·유형·재료 구성을 다음에 한 번에 불러와요</small></span><input type="checkbox" data-f="saveTpl"></label>
+    <label class="switch" id="tpl-switch"><span>자주 먹는 메뉴로 저장<small>메뉴·유형·재료 구성을 다음에 한 번에 불러와요</small></span><input type="checkbox" data-f="saveTpl"></label>
     <button type="submit" class="btn block">저장하기</button>
     ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
   </form>`);
@@ -868,7 +946,16 @@ function refreshMeal() {
   const d = F.d;
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
   const home = d.type === 'home';
-  $('#home-box', sheet).hidden = !home;
+  if (d.batchId && !home) delete d.batchId;
+  const bt = d.batchId ? S.getBatch(d.batchId) : null;
+  $('#batch-on', sheet).hidden = !bt;
+  $('#batch-pick', sheet).hidden = !!bt || !home;
+  if (bt) {
+    $('#batch-on-name', sheet).textContent = `${bt.menu} · 한 끼 ${won(d.cost)}`;
+    $('#batch-on-meta', sheet).textContent = `${T.shortDay(bt.date)} 대량 조리 · ${bt.servings}끼 분량`;
+  }
+  $('#home-box', sheet).hidden = !home || !!bt;
+  $('#tpl-switch', sheet).hidden = !!bt;
   $('#paid-box', sheet).hidden = home;
   const hasIng = d.ingredients.length > 0;
   $('#home-manual', sheet).hidden = hasIng;
@@ -898,12 +985,19 @@ function refreshMeal() {
 async function saveMeal() {
   const d = F.d;
   if (!d.date) return toast('날짜를 골라 주세요');
-  if (d.type === 'home') {
+  const bt = d.batchId ? S.getBatch(d.batchId) : null;
+  if (bt) {
+    d.ingredients = [];
+    d.cost = Math.round(T.batchInfo(bt).per);
+  } else if (d.type === 'home') {
+    delete d.batchId;
     d.ingredients = d.ingredients.filter((it) => (it.name || '').trim() || Number(it.price));
     if (d.ingredients.length) d.cost = ingCost(d.ingredients);
   } else {
+    delete d.batchId;
     d.ingredients = [];
   }
+  const prevBatch = F.prevBatch;
   d.menu = (d.menu || '').trim();
   d.cost = Number(d.cost) || 0;
   if (F.photoBlob) {
@@ -917,7 +1011,7 @@ async function saveMeal() {
   }
   state.date = d.date;
   const isNew = F.isNew;
-  const saveTpl = F.saveTpl && d.menu;
+  const saveTpl = F.saveTpl && d.menu && !d.batchId;
   closeSheet();
   if (saveTpl) {
     const old = S.templates().find((t) => t.menu === d.menu);
@@ -930,7 +1024,134 @@ async function saveMeal() {
     });
   }
   S.upsert('meals', d);
+  if (d.batchId) settleBatch(d.batchId);
+  if (prevBatch && prevBatch !== d.batchId) settleBatch(prevBatch);
   toast(isNew ? '기록했어요' : '수정했어요');
+}
+
+// ---------- 대량 조리 ----------
+// 다 먹으면 자동으로 끝내고, 끝난 음식은 실제로 먹은 끼니 수로 재료비를 다시 나눠 각 끼니 원가를 맞춥니다.
+function settleBatch(id) {
+  let b = S.getBatch(id);
+  if (!b) return;
+  const eaten = S.meals().filter((m) => m.batchId === id);
+  const servings = Math.max(1, Number(b.servings) || 1);
+  if (!b.closed && eaten.length >= servings) b = S.upsert('batches', { ...b, closed: 'eaten', closedAt: T.today() });
+  else if (b.closed === 'eaten' && eaten.length < servings) b = S.upsert('batches', { ...b, closed: false, closedAt: '' });
+  const per = Math.round(T.batchInfo(b).per);
+  for (const m of eaten) if (Number(m.cost) !== per) S.upsert('meals', { ...m, cost: per });
+}
+
+function openBatch(id) {
+  const rec = id ? S.getBatch(id) : null;
+  if (id && !rec) return toast('기록을 찾을 수 없어요');
+  F = {
+    kind: 'batch',
+    isNew: !rec,
+    d: rec ? structuredClone(rec) : { date: T.today(), menu: '', ingredients: [], cost: 0, servings: 4, storage: 'fridge', memo: '', closed: false },
+  };
+  F.d.ingredients = Array.isArray(F.d.ingredients) ? F.d.ingredients : [];
+  const d = F.d;
+  const info = rec ? T.batchInfo(rec) : null;
+  const groc = [...new Set(T.purchasedItems().map((x) => x.name))];
+  const status = !info
+    ? ''
+    : rec.closed
+      ? `<p class="hint warn-box">${rec.closed === 'discarded' ? '남은 건 버린 것으로 끝냈어요.' : '다 먹었어요.'} 재료비는 실제로 먹은 ${info.eaten}끼에 나눠 한 끼 ${won(info.per)}이에요.</p>`
+      : `<p class="hint">지금까지 ${info.eaten}끼 먹었고 ${info.left}끼 남았어요.</p>`;
+  openSheet(`
+  <form class="sheet-form" data-form="batch" novalidate>
+    ${sheetHead(F.isNew ? '대량 조리 기록' : '대량 조리 수정', d.date)}
+    <p class="hint">한 번에 만들어 여러 끼에 나눠 먹는 음식이에요. 재료비는 여기서 한 번만 계산하고, 먹을 때는 끼니 기록에서 이 음식을 고르면 한 끼 몫만 들어가요.</p>
+    ${status}
+    <div class="field"><label for="b-menu">메뉴</label>
+      <input id="b-menu" class="input" data-f="menu" value="${esc(d.menu)}" placeholder="예) 카레, 닭가슴살 볶음밥" maxlength="60" autocomplete="off">
+    </div>
+    <section class="cost-box">
+      <div class="row"><h3>재료</h3></div>
+      <div class="ing head" aria-hidden="true"><span>재료</span><span class="r">산 가격</span><span class="r">쓴 양</span><span></span></div>
+      <div id="ing-list"></div>
+      <div class="ing-picker" id="ing-picker" hidden>
+        <input class="input" id="ing-search" placeholder="구매한 품목 검색" autocomplete="off" aria-label="구매한 품목 검색">
+        <ul class="pick-list" id="pick-list"></ul>
+        <div class="grid2">
+          <button type="button" class="btn ghost" data-action="ing-manual">직접 입력</button>
+          <button type="button" class="btn" data-action="ing-picker-close">완료</button>
+        </div>
+      </div>
+      <button type="button" class="link-btn self-start" data-action="add-ing" id="add-ing">+ 재료 추가</button>
+      <div class="field" id="home-manual"><label for="b-cost" class="hint">재료 없이 재료비만 적어도 돼요</label>
+        <div class="money"><span>₩</span><input id="b-cost" data-f="cost" inputmode="numeric" placeholder="0" value="${fmt(d.cost)}"></div>
+      </div>
+      <div class="row total"><span>재료비 합계</span><b class="num" id="home-total"></b></div>
+      <datalist id="dl-groc">${groc.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+    </section>
+    <div class="field"><label for="b-serv">몇 끼 분량</label>
+      <div class="serv-row">
+        <button type="button" class="icon-btn" data-action="serv" data-n="-1" aria-label="한 끼 줄이기">−</button>
+        <input id="b-serv" class="input num" data-f="servings" inputmode="numeric" value="${esc(String(d.servings))}">
+        <button type="button" class="icon-btn" data-action="serv" data-n="1" aria-label="한 끼 늘리기">+</button>
+        <b class="num per" id="b-per"></b>
+      </div>
+      <p class="hint">다 먹기 전에 끝내면 실제로 먹은 끼니 수로 다시 나눠요.</p>
+    </div>
+    <fieldset><legend>보관</legend>
+      <div class="seg cols2"><button type="button" class="chip" data-group="storage" data-val="fridge">냉장 (4일 안에)</button><button type="button" class="chip" data-group="storage" data-val="freezer">냉동 (한 달 안에)</button></div>
+    </fieldset>
+    <div class="field"><label for="b-memo">메모</label>
+      <textarea id="b-memo" class="input" data-f="memo" rows="2" maxlength="300" placeholder="양념, 소분 방법…">${esc(d.memo || '')}</textarea>
+    </div>
+    <button type="submit" class="btn block">저장하기</button>
+    ${
+      F.isNew
+        ? ''
+        : `${rec.closed ? `<button type="button" class="btn block ghost" data-action="batch-reopen">다시 열기</button>` : `<button type="button" class="btn block ghost" data-action="batch-discard" data-id="${esc(rec.id)}">남은 건 버렸어요</button>`}
+    <button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`
+    }
+  </form>`);
+  renderIngList();
+  refreshBatch();
+}
+
+function refreshBatch() {
+  const d = F.d;
+  $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
+  const hasIng = d.ingredients.length > 0;
+  $('#home-manual', sheet).hidden = hasIng;
+  if (hasIng) d.cost = ingCost(d.ingredients);
+  $('#home-total', sheet).textContent = won(d.cost);
+  const c = $('#b-cost', sheet);
+  if (c !== document.activeElement) c.value = fmt(d.cost);
+  $('#b-per', sheet).textContent = `한 끼 ${won((Number(d.cost) || 0) / Math.max(1, num(d.servings)))}`;
+}
+
+function saveBatch() {
+  const d = F.d;
+  d.menu = (d.menu || '').trim();
+  if (!d.menu) return toast('메뉴를 적어 주세요');
+  if (!d.date) return toast('날짜를 골라 주세요');
+  d.ingredients = d.ingredients.filter((it) => (it.name || '').trim() || Number(it.price));
+  if (d.ingredients.length) d.cost = ingCost(d.ingredients);
+  d.cost = Number(d.cost) || 0;
+  d.servings = Math.max(1, num(d.servings));
+  const isNew = F.isNew;
+  closeSheet();
+  const saved = S.upsert('batches', d);
+  settleBatch(saved.id);
+  toast(isNew ? `${d.menu} ${d.servings}끼 분량을 기록했어요` : '수정했어요');
+}
+
+function useBatch(id) {
+  const b = S.getBatch(id);
+  if (!b || !F || F.kind !== 'meal') return;
+  F.d.batchId = b.id;
+  F.d.type = 'home';
+  F.d.menu = b.menu;
+  F.d.ingredients = [];
+  F.d.cost = Math.round(T.batchInfo(b).per);
+  $('#f-menu', sheet).value = b.menu;
+  renderIngList();
+  refreshMeal();
 }
 
 // ---------- 구매 기록 폼 ----------
@@ -1081,8 +1302,16 @@ sheet.addEventListener('submit', (e) => {
   e.preventDefault();
   if (!F) return;
   if (F.kind === 'meal') saveMeal();
+  else if (F.kind === 'batch') saveBatch();
   else savePurchase();
 });
+
+function refreshForm() {
+  if (!F) return;
+  if (F.kind === 'meal') refreshMeal();
+  else if (F.kind === 'batch') refreshBatch();
+  else refreshPurchase();
+}
 
 sheet.addEventListener('input', (e) => {
   if (!F) return;
@@ -1099,14 +1328,14 @@ sheet.addEventListener('input', (e) => {
         const i = Number(row.dataset.i);
         renderIngList();
         $(`#ing-list .ing[data-i="${i}"] [data-ing="name"]`, sheet).focus();
-        return refreshMeal();
+        return refreshForm();
       }
     } else if (el.dataset.ing === 'price') it.price = num(el.value);
     else if (el.dataset.ing === 'used') it.used = parseFloat(el.value) || '';
     else it.portion = Number(el.value);
     const c = row.querySelector('[data-cost]');
     if (c) c.textContent = ingCostText(it);
-    return refreshMeal();
+    return refreshForm();
   }
   if (el.id === 'ing-search') return renderPickList();
   if (el.dataset.item) {
@@ -1125,9 +1354,9 @@ sheet.addEventListener('input', (e) => {
     if (f === 'amount') F.amountTouched = true;
   } else if (f === 'inCard') F.d.inCard = el.checked;
   else if (f === 'saveTpl') return (F.saveTpl = el.checked);
+  else if (f === 'servings') F.d.servings = num(el.value);
   else F.d[f] = el.value;
-  if (F.kind === 'meal') refreshMeal();
-  else refreshPurchase();
+  refreshForm();
 });
 
 // 캡처 이미지에서 품목·금액·구매처·날짜를 읽어 폼에 채웁니다. 저장 전에 직접 확인·수정할 수 있어요.
@@ -1281,7 +1510,7 @@ sheet.addEventListener('change', async (e) => {
       F.photoURL = null;
       F.photoBlob = blob;
       F.photoRemoved = false;
-      refreshMeal();
+      refreshForm();
     } catch {
       toast('사진을 불러오지 못했어요');
     }
@@ -1295,7 +1524,7 @@ document.addEventListener('click', async (e) => {
   const groupBtn = e.target.closest('[data-group]');
   if (groupBtn && F && sheet.contains(groupBtn)) {
     F.d[groupBtn.dataset.group] = groupBtn.dataset.val;
-    return F.kind === 'meal' ? refreshMeal() : refreshPurchase();
+    return refreshForm();
   }
   const btn = e.target.closest('[data-action]');
   if (!btn || btn.disabled) return;
@@ -1333,11 +1562,11 @@ document.addEventListener('click', async (e) => {
       return render();
     case 'rate':
       F.d.rating = F.d.rating === n ? 0 : n;
-      return refreshMeal();
+      return refreshForm();
     case 'remove-photo':
       F.photoBlob = null;
       F.photoRemoved = true;
-      return refreshMeal();
+      return refreshForm();
     case 'add-ing':
       toggleIngPicker(true);
       return $('#pick-list', sheet).scrollIntoView({ block: 'nearest' });
@@ -1351,18 +1580,18 @@ document.addEventListener('click', async (e) => {
       else F.d.ingredients.push({ name: x.name, size: x.size, price: x.price, portion: 1, used: '' });
       renderIngList();
       renderPickList();
-      return refreshMeal();
+      return refreshForm();
     }
     case 'ing-manual':
       toggleIngPicker(false);
       F.d.ingredients.push({ name: '', price: 0, portion: 1 });
       renderIngList();
-      refreshMeal();
+      refreshForm();
       return $$('#ing-list [data-ing="name"]', sheet).pop().focus();
     case 'del-ing':
       F.d.ingredients.splice(Number(btn.closest('.ing').dataset.i), 1);
       renderIngList();
-      return refreshMeal();
+      return refreshForm();
     case 'add-item':
       F.d.items.push({ name: '', size: '', price: 0 });
       renderItemList();
@@ -1411,6 +1640,45 @@ document.addEventListener('click', async (e) => {
       state.ordersTab = 'pantry';
       location.hash = '#orders';
       return render();
+    case 'use-batch':
+      return useBatch(btn.dataset.id);
+    case 'unuse-batch':
+      delete F.d.batchId;
+      F.d.cost = 0;
+      return refreshMeal();
+    case 'new-batch':
+      return openBatch();
+    case 'edit-batch':
+      return openBatch(btn.dataset.id);
+    case 'eat-batch': {
+      const id = btn.dataset.id;
+      openMeal();
+      return useBatch(id);
+    }
+    case 'serv': {
+      F.d.servings = Math.max(1, num(F.d.servings) + n);
+      $('#b-serv', sheet).value = F.d.servings;
+      return refreshBatch();
+    }
+    case 'batch-discard': {
+      const b = S.getBatch(btn.dataset.id);
+      if (!b) return;
+      const info = T.batchInfo(b);
+      if (!confirm(`${b.menu} 남은 ${info.left}끼를 버린 것으로 끝낼까요? 재료비는 실제로 먹은 ${info.eaten}끼에 나눠 계산돼요.`)) return;
+      if (sheet.open) closeSheet();
+      S.upsert('batches', { ...b, closed: 'discarded', closedAt: T.today() });
+      settleBatch(b.id);
+      return toast('끝냈어요');
+    }
+    case 'batch-reopen': {
+      const b = S.getBatch(F.d.id);
+      closeSheet();
+      if (!b) return;
+      const eaten = S.meals().filter((m) => m.batchId === b.id).length;
+      S.upsert('batches', { ...b, closed: false, closedAt: '', servings: Math.max(Number(b.servings) || 1, eaten + 1) });
+      settleBatch(b.id);
+      return toast('다시 열었어요');
+    }
     case 'orders-tab':
       state.ordersTab = btn.dataset.val;
       return render();
@@ -1436,7 +1704,7 @@ document.addEventListener('click', async (e) => {
       if (F.d.type !== 'home') F.d.cost = Number(t.cost) || 0;
       $('#f-menu', sheet).value = t.menu;
       renderIngList();
-      refreshMeal();
+      refreshForm();
       return toast(`'${t.menu}'을(를) 불러왔어요`);
     }
     case 'del-tpl': {
@@ -1458,7 +1726,8 @@ document.addEventListener('click', async (e) => {
       const { kind, d } = F;
       if (kind === 'meal' && d.photo) S.deletePhoto(d.photo);
       closeSheet();
-      S.remove(kind === 'meal' ? 'meals' : 'purchases', d.id);
+      S.remove(kind === 'meal' ? 'meals' : kind === 'batch' ? 'batches' : 'purchases', d.id);
+      if (kind === 'meal' && d.batchId) settleBatch(d.batchId);
       return toast('삭제했어요');
     }
     case 'card-save': {
