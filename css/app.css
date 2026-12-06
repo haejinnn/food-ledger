@@ -212,6 +212,14 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .toast { position: fixed; left: 50%; bottom: calc(88px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 1000; max-width: calc(100vw - 32px); text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+@media (max-width: 374px) {
+  .view { padding-left: 16px; padding-right: 16px; }
+  .grid3 { gap: 6px; }
+  .grid3 .stat { padding: 10px 8px; }
+  .grid3 .stat .v { font-size: 14px; }
+  .big { font-size: 32px; }
+}
+
 @media (min-width: 520px) {
   body { background: #E9E5DC; }
   .app { background: var(--ground); box-shadow: 0 0 0 1px var(--line); }

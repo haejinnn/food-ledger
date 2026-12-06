@@ -126,6 +126,8 @@ const stepper = (action, label, prevLabel, nextLabel, nextDisabled) => `
     <button class="icon-btn plain" data-action="${action}" data-n="1" aria-label="${nextLabel}" ${nextDisabled ? 'disabled' : ''}>${svg(P.right, 18, 2)}</button>
   </div>`;
 
+const gearBtn = () => `<a class="icon-btn" href="#settings" aria-label="설정">${svg(P.gear, 20)}</a>`;
+
 const badge = (t) => `<span class="badge" style="background:${t.bg};color:${t.fg}">${t.label}</span>`;
 
 // ---------- 홈 ----------
@@ -166,7 +168,7 @@ function renderHome() {
     <div class="top-actions">
       <button class="icon-btn plain" data-action="day" data-n="-1" aria-label="이전 날">${svg(P.left, 18, 2)}</button>
       <button class="icon-btn plain" data-action="day" data-n="1" aria-label="다음 날" ${isToday ? 'disabled' : ''}>${svg(P.right, 18, 2)}</button>
-      <a class="icon-btn" href="#settings" aria-label="설정">${svg(P.gear, 20)}</a>
+      ${gearBtn()}
     </div>
   </header>
 
@@ -241,8 +243,9 @@ function renderOrders() {
   return `
   <header class="top">
     <h1>구매·주문 내역</h1>
-    ${stepper('month', T.monthLabel(month), '이전 달', '다음 달', month >= T.today().slice(0, 7))}
+    ${gearBtn()}
   </header>
+  ${stepper('month', T.monthLongLabel(month), '이전 달', '다음 달', month >= T.today().slice(0, 7))}
 
   <section class="card">
     <div class="row"><span class="muted small">${T.monthLabel(month)} 결제 합계 · ${sp.count}건</span><span class="num total-lg">${won(sp.total)}</span></div>
@@ -312,8 +315,9 @@ function renderReport() {
   const head = `
   <header class="top">
     <h1>월간 리포트</h1>
-    ${stepper('month', T.monthLabel(month), '이전 달', '다음 달', month >= t.slice(0, 7))}
-  </header>`;
+    ${gearBtn()}
+  </header>
+  ${stepper('month', T.monthLongLabel(month), '이전 달', '다음 달', month >= t.slice(0, 7))}`;
 
   if (!sp.count && !ms.count) {
     return head + `<div class="empty">${T.monthLongLabel(month)}에는 아직 기록이 없어요.</div>`;
@@ -414,6 +418,7 @@ function renderCard() {
   return `
   <header class="top">
     <div><p class="eyebrow">인스타 카드 · 1080×1350</p><h1>주간 식비 영수증</h1></div>
+    ${gearBtn()}
   </header>
   ${stepper('week', range, '이전 주', '다음 주', ws >= thisWeek)}
   <div class="canvas-wrap"><canvas id="card-canvas" width="1080" height="1350" role="img" aria-label="주간 식비 영수증 미리보기"></canvas></div>
