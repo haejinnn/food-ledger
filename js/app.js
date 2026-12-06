@@ -25,6 +25,7 @@ const P = {
   right: '<path d="M9 5l7 7-7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/><path d="M3 4h2l2.5 11h11l2-8H6.5"/>',
   bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   fork: '<path d="M7 3v8M5 3v4a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 2-2 6 0 8v10"/>',
@@ -703,6 +704,8 @@ async function saveMeal() {
 }
 
 // ---------- 구매 기록 폼 ----------
+const STORE_PRESETS = ['쿠팡', '컬리', '네이버', '마트', '시장', '편의점'];
+
 function openPurchase(id) {
   const rec = id ? S.getPurchase(id) : null;
   if (id && !rec) return toast('기록을 찾을 수 없어요');
@@ -717,17 +720,28 @@ function openPurchase(id) {
   F.amountTouched = !!rec && F.d.items.length > 0 && Number(rec.amount) !== T.sum(F.d.items, (i) => i.price);
   const d = F.d;
   const stores = T.recentValues(S.purchases(), 'store');
+  const storeChips = [...STORE_PRESETS, ...stores.filter((v) => !STORE_PRESETS.includes(v)).slice(0, 3)];
   openSheet(`
   <form class="sheet-form" data-form="purchase" novalidate>
     ${sheetHead(F.isNew ? '장보기·구매 기록' : '구매 수정', d.date)}
+    <label class="scan-pick" id="scan-pick">${svg(P.receipt, 26, 1.6)}
+      <span><b>영수증·주문 내역 캡처로 채우기</b><small>품목과 금액을 읽어 와요. 이미지는 이 기기 밖으로 나가지 않아요</small></span>
+      <input type="file" accept="image/*" multiple data-f="scan" aria-label="영수증이나 주문 내역 캡처 고르기">
+    </label>
+    <p class="hint" id="scan-status" role="status" aria-live="polite"></p>
     <fieldset><legend>분류</legend>
       <div class="seg cols3">${Object.entries(CATS)
         .map(([k, c]) => `<button type="button" class="chip" data-group="category" data-val="${k}">${c.label}</button>`)
         .join('')}</div>
     </fieldset>
     <p class="hint warn-box" id="dup-hint">끼니 기록에서 배달·외식·카페 금액을 넣었다면 여기에 또 적지 않아도 돼요. 두 번 더해져요.</p>
-    <div class="field"><label for="p-store">구매처</label>
-      <input id="p-store" class="input" data-f="store" value="${esc(d.store)}" list="dl-store" placeholder="예) 동네 마트, 온라인 장보기" maxlength="40">
+    <fieldset><legend>구매처</legend>
+      <div class="chips store-chips">${storeChips
+        .map((v) => `<button type="button" class="chip" data-action="pick-store" data-val="${esc(v)}">${esc(v)}</button>`)
+        .join('')}</div>
+    </fieldset>
+    <div class="field"><label for="p-store" class="visually-hidden">구매처 직접 입력</label>
+      <input id="p-store" class="input" data-f="store" value="${esc(d.store)}" list="dl-store" placeholder="직접 입력 (예: 이마트 성수점, 동네 정육점)" maxlength="40">
       <datalist id="dl-store">${stores.map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist>
     </div>
     <div class="field"><label for="p-title">내용</label>
@@ -768,6 +782,7 @@ function renderItemList() {
 function refreshPurchase() {
   const d = F.d;
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
+  $$('[data-action="pick-store"]', sheet).forEach((b) => b.setAttribute('aria-pressed', String((d.store || '').trim() === b.dataset.val)));
   $('#dup-hint', sheet).hidden = !['delivery', 'dineout', 'cafe'].includes(d.category);
   const itemsSum = T.sum(d.items, (i) => i.price);
   if (d.items.length && !F.amountTouched) d.amount = itemsSum;
@@ -824,7 +839,7 @@ sheet.addEventListener('input', (e) => {
     return refreshPurchase();
   }
   const f = el.dataset.f;
-  if (!f || f === 'photo') return;
+  if (!f || f === 'photo' || f === 'scan') return;
   if (f === 'cost' || f === 'amount') {
     F.d[f] = num(el.value);
     if (f === 'amount') F.amountTouched = true;
@@ -834,8 +849,65 @@ sheet.addEventListener('input', (e) => {
   else refreshPurchase();
 });
 
+// 캡처 이미지에서 품목·금액·구매처·날짜를 읽어 폼에 채웁니다. 저장 전에 직접 확인·수정할 수 있어요.
+async function scanReceipts(files) {
+  const status = (msg) => {
+    const el = $('#scan-status', sheet);
+    if (el) el.textContent = msg;
+  };
+  const pick = $('#scan-pick', sheet);
+  pick.classList.add('busy');
+  const form = F;
+  let found = 0;
+  const totals = [];
+  try {
+    const { readImage, parseReceipt } = await import('./ocr.js');
+    for (const [i, file] of files.entries()) {
+      const pre = files.length > 1 ? `${i + 1}/${files.length}장 · ` : '';
+      const text = await readImage(file, (p, msg) => status(`${pre}${msg} ${Math.round(p * 100)}%`));
+      if (F !== form) return;
+      const r = parseReceipt(text);
+      for (const it of r.items) F.d.items.push({ name: it.qty > 1 ? `${it.name} ×${it.qty}` : it.name, price: it.price });
+      found += r.items.length;
+      if (r.total) totals.push(r.total);
+      if (r.store && !(F.d.store || '').trim()) {
+        F.d.store = r.store;
+        $('#p-store', sheet).value = r.store;
+      }
+      if (r.date && r.date <= T.today() && F.isNew) {
+        F.d.date = r.date;
+        $('#f-date', sheet).value = r.date;
+      }
+    }
+    // 모든 캡처에서 결제 금액을 찾았으면 그걸 쓰고, 아니면 품목 합계를 씁니다
+    if (totals.length === files.length) {
+      F.d.amount = T.sum(totals, (v) => v);
+      F.amountTouched = true;
+    }
+    renderItemList();
+    refreshPurchase();
+    status(
+      found
+        ? `품목 ${found}개를 읽었어요. 잘못 읽은 글자나 금액은 저장 전에 고쳐 주세요.`
+        : totals.length
+          ? '품목은 못 찾았고 결제 금액만 읽었어요.'
+          : '읽어 낸 품목이 없어요. 글자가 크게 보이게 캡처해서 다시 해 보거나 직접 입력해 주세요.',
+    );
+  } catch (err) {
+    if (F === form) status(err.message || '이미지를 읽지 못했어요');
+  } finally {
+    pick.classList.remove('busy');
+  }
+}
+
 sheet.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.f === 'scan') {
+    const files = [...(el.files || [])];
+    el.value = '';
+    if (files.length && F && F.kind === 'purchase') scanReceipts(files);
+    return;
+  }
   if (el.dataset.f === 'photo' && el.files && el.files[0]) {
     try {
       const blob = await S.resizeImage(el.files[0]);
@@ -915,6 +987,10 @@ document.addEventListener('click', async (e) => {
       renderItemList();
       refreshPurchase();
       return $$('#item-list [data-item="name"]', sheet).pop().focus();
+    case 'pick-store':
+      F.d.store = (F.d.store || '').trim() === btn.dataset.val ? '' : btn.dataset.val;
+      $('#p-store', sheet).value = F.d.store;
+      return refreshPurchase();
     case 'del-item':
       F.d.items.splice(Number(btn.closest('.item-row').dataset.i), 1);
       renderItemList();

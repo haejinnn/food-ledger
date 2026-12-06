@@ -184,6 +184,14 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .photo-pick.has { height: 240px; border-style: solid; border-color: transparent; }
 .photo-pick.has > svg, .photo-pick.has > span { display: none; }
 .photo-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.scan-pick { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1.5px dashed #C9C4B8; border-radius: 16px; background: #EFECE5; color: var(--ink); cursor: pointer; }
+.scan-pick > svg { flex: none; color: var(--accent); }
+.scan-pick b { display: block; font-size: 15px; }
+.scan-pick small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+.scan-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.scan-pick.busy { opacity: .6; pointer-events: none; }
+#scan-status:empty { display: none; }
+.store-chips .chip { padding: 0 14px; }
 .cost-box { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .cost-box h3 { margin: 0; font-size: 14px; }
 .cost-box .total { border-top: 1px dashed var(--field); padding-top: 12px; margin-top: 4px; }

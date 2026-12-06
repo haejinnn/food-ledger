@@ -1,6 +1,6 @@
 // 오프라인에서도 앱 화면이 열리도록 앱 파일을 저장해 둡니다.
 // 새 버전을 올리면 CACHE 이름의 숫자를 올려 주세요.
-const CACHE = 'food-ledger-v3';
+const CACHE = 'food-ledger-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
   './js/stats.js',
   './js/sync.js',
   './js/card.js',
+  './js/ocr.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
