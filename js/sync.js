@@ -3,7 +3,7 @@
 // - 기록: 처음 사용자는 data/ledger.json, 추가한 사용자는 data/u-<id>/ledger.json
 // - 사진: 같은 폴더 아래 photos/<id>.jpg
 // 토큰은 이 기기의 브라우저에만 저장되고, 기록 파일에는 들어가지 않습니다.
-import { getData, merge, getSettings, setSettings, meals, getPhoto, putPhoto, activeId, allProfiles, mergeProfiles } from './store.js';
+import { getData, merge, getSettings, setSettings, meals, getPhoto, putPhoto, activeId, allProfiles, mergeProfiles, profiles, mergeInto, notify } from './store.js';
 
 const API = 'https://api.github.com';
 const PROFILES_PATH = 'data/profiles.json';
@@ -182,6 +182,7 @@ async function doSync() {
       }
     }
     await pushPhotos(c, pid);
+    await pullOthers(c, pid);
     setSettings({ lastSync: Date.now() });
     setStatus('ok', '동기화 완료');
     return true;
@@ -189,6 +190,24 @@ async function doSync() {
     setStatus('error', e.message || '동기화에 실패했어요.');
     throw e;
   }
+}
+
+// 다른 사용자의 기록도 받아 둡니다 (리포트의 '우리 집 전체'용). 1분에 한 번만.
+let lastPull = 0;
+async function pullOthers(c, pid) {
+  const others = profiles().filter((p) => p.id !== pid);
+  if (!others.length || Date.now() - lastPull < 60000) return;
+  lastPull = Date.now();
+  let changed = false;
+  for (const p of others) {
+    if (activeId() !== pid) return;
+    try {
+      const path = dataPath(p.id);
+      const file = await getFile(c, path);
+      if (file && mergeInto(p.id, JSON.parse(new TextDecoder().decode(await fileBytes(c, path, file))))) changed = true;
+    } catch {}
+  }
+  if (changed) notify('others');
 }
 
 async function pushPhotos(c, pid) {

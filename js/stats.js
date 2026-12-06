@@ -163,7 +163,7 @@ export function parseSize(size) {
     return { kind: 'ml', amount: v * k };
   }
   m = body.match(/(\d+)(개입|입|개|구|매|봉|팩|알|마리|장|단|인분)/);
-  if (m) return { kind: 'ea', amount: Number(m[1]) * k, unit: m[2] === '개입' || m[2] === '입' ? '개' : m[2] };
+  if (m) return { kind: 'ea', amount: Number(m[1]) * k, unit: ['개입', '입', '구', '알'].includes(m[2]) ? '개' : m[2] };
   return null;
 }
 
@@ -198,6 +198,95 @@ export function purchasedItems() {
       if (!seen.has(key)) seen.set(key, { name, size: it.size || '', price: Number(it.price) || 0, date: p.date, store: p.store || '' });
     }
   return [...seen.values()];
+}
+
+// 단가 숫자: g·ml는 100당, 개수는 1개당
+function unitValue(price, size) {
+  const s = parseSize(size);
+  const p = Number(price) || 0;
+  if (!s || !s.amount || !p) return null;
+  return { kind: s.kind === 'ea' ? `ea:${s.unit}` : s.kind, v: s.kind === 'ea' ? p / s.amount : (p / s.amount) * 100, unit: s.kind === 'g' ? '100g' : s.kind === 'ml' ? '100ml' : s.unit };
+}
+
+/** 품목별 가격 비교: 같은 이름끼리 묶어 구매처·시기별 단가를 봅니다 */
+export function priceBook() {
+  const groups = new Map();
+  for (const p of purchases())
+    for (const [i, it] of (p.items || []).entries()) {
+      const name = (it.name || '').trim();
+      if (!name || !Number(it.price)) continue;
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push({ date: p.date, store: (p.store || '').trim() || '구매처 없음', size: it.size || '', price: Number(it.price), u: unitValue(it.price, it.size), pid: p.id, i });
+    }
+  const out = [];
+  for (const [name, list] of groups) {
+    list.sort((a, b) => (a.date < b.date ? 1 : -1));
+    // 가장 많이 쓴 단위끼리만 비교해요 (g와 개는 비교할 수 없으니까)
+    const kinds = {};
+    for (const e of list) if (e.u) kinds[e.u.kind] = (kinds[e.u.kind] || 0) + 1;
+    const kind = Object.keys(kinds).sort((a, b) => kinds[b] - kinds[a])[0] || null;
+    const comp = kind ? list.filter((e) => e.u && e.u.kind === kind) : [];
+    const min = comp.length ? comp.reduce((a, b) => (b.u.v < a.u.v ? b : a)) : null;
+    const byStore = {};
+    for (const e of comp) {
+      const s = (byStore[e.store] = byStore[e.store] || { store: e.store, n: 0, total: 0, min: Infinity });
+      s.n++;
+      s.total += e.u.v;
+      s.min = Math.min(s.min, e.u.v);
+    }
+    const stores = Object.values(byStore)
+      .map((s) => ({ ...s, avg: s.total / s.n }))
+      .sort((a, b) => a.avg - b.avg);
+    out.push({ name, list, latest: list[0], min, stores, unit: comp[0] ? comp[0].u.unit : '', count: list.length });
+  }
+  return out.sort((a, b) => b.count - a.count || (a.latest.date < b.latest.date ? 1 : -1));
+}
+
+/** 냉장고: 장본 품목에서 끼니에 쓴 양을 빼고 남은 재료 (먼저 산 것부터 씁니다) */
+export function pantry() {
+  const lots = [];
+  const list = purchases()
+    .filter((p) => p.category === 'grocery')
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt || 0) - (b.createdAt || 0)));
+  for (const p of list)
+    for (const [i, it] of (p.items || []).entries()) {
+      const name = (it.name || '').trim();
+      if (!name) continue;
+      const s = parseSize(it.size);
+      const amount = s ? s.amount : 1;
+      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done ? 0 : amount, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
+    }
+  const ms = meals()
+    .filter((m) => m.type === 'home')
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const m of ms)
+    for (const g of m.ingredients || []) {
+      const name = (g.name || '').trim();
+      if (!name) continue;
+      const s = parseSize(g.size);
+      const kind = s ? s.kind : 'pt';
+      let need = s && Number(g.used) > 0 ? Number(g.used) : (Number(g.portion) || 1) * (s ? s.amount : 1);
+      for (const lot of lots) {
+        if (need <= 0) break;
+        if (lot.name !== name || lot.kind !== kind || lot.left <= 0 || lot.date > m.date) continue;
+        const take = Math.min(lot.left, need);
+        lot.left -= take;
+        need -= take;
+      }
+    }
+  const t = today();
+  return lots
+    .filter((l) => l.left > l.amount * 0.001)
+    .map((l) => ({ ...l, age: Math.round((parse(t) - parse(l.date)) / 86400000) }))
+    .sort((a, b) => b.age - a.age);
+}
+
+/** 남은 양 글자: 1250g → 1.25kg, 비율 → 약 50% */
+export function amountText(v, kind, unit) {
+  if (kind === 'g') return v >= 1000 ? `${+(v / 1000).toFixed(2)}kg` : `${Math.round(v)}g`;
+  if (kind === 'ml') return v >= 1000 ? `${+(v / 1000).toFixed(2)}L` : `${Math.round(v)}ml`;
+  if (kind === 'ea') return `${+v.toFixed(1)}${unit}`;
+  return `약 ${Math.round(v * 100)}%`;
 }
 
 // 재료 원가 입력을 돕기 위한 최근 장보기 품목 목록 (이름 → 가격)

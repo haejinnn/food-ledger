@@ -101,6 +101,7 @@ const state = {
   date: T.today(),
   month: T.today().slice(0, 7),
   filter: 'all',
+  ordersTab: 'list',
   week: T.weekStart(T.today()),
 };
 const view = $('#view');
@@ -200,6 +201,7 @@ function renderHome() {
     <div class="stat"><div class="k">1끼 평균</div><div class="v num">${ms.count ? won(ms.avg) : '–'}</div></div>
   </div>
 
+  ${oldPantryNote()}
   <section class="sec">
     <div class="section-h"><h2>${dayWord} 먹은 것</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
     ${
@@ -241,7 +243,28 @@ function mealItem(m) {
 }
 
 // ---------- 구매·주문 내역 ----------
+const ORDER_TABS = [
+  ['list', '지출 내역'],
+  ['pantry', '냉장고'],
+  ['price', '가격 비교'],
+];
+
 function renderOrders() {
+  const tabs = `<div class="tabs3" role="tablist">${ORDER_TABS.map(
+    ([k, l]) => `<button role="tab" data-action="orders-tab" data-val="${k}" aria-selected="${state.ordersTab === k}">${l}</button>`,
+  ).join('')}</div>`;
+  const head = `
+  <header class="top">
+    <h1>장보기·지출</h1>
+    ${gearBtn()}
+  </header>
+  ${tabs}`;
+  if (state.ordersTab === 'pantry') return head + renderPantry();
+  if (state.ordersTab === 'price') return head + renderPrices();
+  return head + renderSpendList();
+}
+
+function renderSpendList() {
   const month = state.month;
   const sp = T.monthSpending(month);
   const entries = state.filter === 'all' ? sp.entries : sp.entries.filter((e) => e.cat === state.filter);
@@ -252,10 +275,6 @@ function renderOrders() {
   }
   const cats = Object.entries(CATS);
   return `
-  <header class="top">
-    <h1>구매·주문 내역</h1>
-    ${gearBtn()}
-  </header>
   ${stepper('month', T.monthLongLabel(month), '이전 달', '다음 달', month >= T.today().slice(0, 7))}
 
   <section class="card">
@@ -289,6 +308,78 @@ function renderOrders() {
   }`;
 }
 
+function oldPantryNote() {
+  const old = T.pantry().filter((l) => l.age >= 7);
+  if (!old.length) return '';
+  const uniq = [...new Set(old.map((l) => l.name))];
+  const names = uniq.slice(0, 3).join(', ');
+  return `<button class="note-bar" data-action="goto-pantry">${svg(P.cart, 16, 2)}<span>산 지 오래된 재료: <b>${esc(names)}</b>${uniq.length > 3 ? ` 외 ${uniq.length - 3}개` : ''}</span><span class="go">›</span></button>`;
+}
+
+// ---------- 냉장고 ----------
+function renderPantry() {
+  const lots = T.pantry();
+  if (!lots.length)
+    return `<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
+    <button class="btn block ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기 추가</button>`;
+  const old = lots.filter((l) => l.age >= 7).length;
+  return `
+  <p class="hint">끼니 기록의 재료로 쓴 만큼 빠져요. 기록 없이 다 쓴 재료는 '다 썼어요'를 눌러 주세요.</p>
+  ${old ? `<p class="warn-box small">산 지 일주일이 넘은 재료가 ${old}개 있어요. 먼저 써 볼까요?</p>` : ''}
+  <ul class="pantry">${lots
+    .map((l) => {
+      const pct = Math.max(4, Math.round((l.left / l.amount) * 100));
+      const age = l.age === 0 ? '오늘' : `${l.age}일 전`;
+      return `<li class="${l.age >= 7 ? 'old' : ''}">
+        <div class="pt-main">
+          <div class="row"><b class="nm">${esc(l.name)}</b><span class="num left">${esc(T.amountText(l.left, l.kind, l.unit))}${
+            l.kind === 'pt' ? '' : ` <small>/ ${esc(T.amountText(l.amount, l.kind, l.unit))}</small>`
+          }</span></div>
+          <div class="meter"><i style="width:${pct}%"></i></div>
+          <span class="meta">${age} · ${esc(l.store || '구매처 없음')}${l.age >= 7 ? ' · <b class="warn">오래됨</b>' : ''}</span>
+        </div>
+        <button class="btn ghost sm" data-action="pantry-done" data-pid="${esc(l.pid)}" data-i="${l.i}">다 썼어요</button>
+      </li>`;
+    })
+    .join('')}</ul>`;
+}
+
+// ---------- 가격 비교 ----------
+function renderPrices() {
+  const book = T.priceBook();
+  if (!book.length)
+    return `<div class="empty">아직 비교할 품목이 없어요.<br>장보기에 품목·용량·가격을 적으면 100g당 가격을 비교해 드려요.</div>`;
+  const unitTxt = (e) => (e.u ? `${e.u.unit}당 ${won(e.u.v)}` : '');
+  return `
+  <p class="hint">같은 이름의 품목끼리 단가(100g·1개당)를 비교해요. 누르면 구매 기록이 펼쳐져요.</p>
+  <ul class="price-book">${book
+    .map((g) => {
+      const best = g.stores[0];
+      const cheaper = g.stores.length > 1 ? `<span class="tag good">${esc(best.store)}이 가장 싸요</span>` : '';
+      return `<li><details>
+        <summary>
+          <span class="nm">${esc(g.name)}</span>
+          <span class="meta">${g.count}번 구매${g.min ? ` · 최저 ${esc(unitTxt(g.min))}` : ''}</span>
+          <span class="num">${esc(unitTxt(g.latest) || won(g.latest.price))}</span>
+        </summary>
+        ${cheaper}
+        ${
+          g.stores.length > 1
+            ? `<div class="store-cmp">${g.stores
+                .map((s) => `<div><span>${esc(s.store)}</span><span class="muted">${s.n}번</span><span class="num">평균 ${g.unit}당 ${won(s.avg)}</span></div>`)
+                .join('')}</div>`
+            : ''
+        }
+        <div class="hist">${g.list
+          .map(
+            (e) => `<div class="${g.min && e === g.min ? 'best' : ''}"><span>${esc(T.shortDay(e.date))}</span><span>${esc(e.store)}</span><span class="muted">${esc(e.size)}</span><span class="num">${fmt(e.price)}</span><small>${esc(unitTxt(e))}</small></div>`,
+          )
+          .join('')}</div>
+      </details></li>`;
+    })
+    .join('')}</ul>`;
+}
+
 function entryItem(e) {
   const c = CATS[e.cat];
   const ico = `<span class="ico" style="background:${c.bg};color:${c.fg}">${svg(P[CAT_ICON[e.cat]], 18)}</span>`;
@@ -316,6 +407,37 @@ function itemCell(i) {
 }
 
 // ---------- 월간 리포트 ----------
+// 사용자가 둘 이상이면 리포트 위에 '우리 집 전체'를 보여 줘요
+function householdSection(month) {
+  const ps = S.profiles();
+  if (ps.length < 2) return '';
+  const rows = ps.map((p) =>
+    S.peek(p.id, () => {
+      const sp = T.monthSpending(month);
+      const ms = T.mealStats(T.mealsIn(month));
+      return { p, total: sp.total, budget: Number(S.prefs().budget) || 0, meals: ms.count, homeRatio: ms.homeRatio, delivery: sp.byCat.delivery || 0 };
+    }),
+  );
+  const total = T.sum(rows, (r) => r.total);
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  return `<section class="card house">
+    <div class="row"><h2 class="h-sm">우리 집 전체</h2><span class="num total-lg">${won(total)}</span></div>
+    <ul>${rows
+      .map(
+        (r) => `<li>
+        ${avatar(r.p)}
+        <div class="grow">
+          <div class="row"><b>${esc(r.p.name)}</b><span class="num">${won(r.total)}</span></div>
+          <div class="meter"><i style="width:${Math.max(2, (r.total / max) * 100)}%;background:${profileColor(r.p.id)}"></i></div>
+          <span class="meta">끼니 ${r.meals}번 · 집밥 ${Math.round(r.homeRatio * 100)}% · 배달 ${won(r.delivery)}${r.budget ? ` · 예산 ${Math.round((r.total / r.budget) * 100)}%` : ''}</span>
+        </div>
+      </li>`,
+      )
+      .join('')}</ul>
+    <p class="hint">다른 사람 기록은 동기화로 받아 온 것 기준이에요.</p>
+  </section>`;
+}
+
 function renderReport() {
   const month = state.month;
   const t = T.today();
@@ -334,7 +456,8 @@ function renderReport() {
     <h1>월간 리포트</h1>
     ${gearBtn()}
   </header>
-  ${stepper('month', T.monthLongLabel(month), '이전 달', '다음 달', month >= t.slice(0, 7))}`;
+  ${stepper('month', T.monthLongLabel(month), '이전 달', '다음 달', month >= t.slice(0, 7))}
+  ${householdSection(month)}`;
 
   if (!sp.count && !ms.count) {
     return head + `<div class="empty">${T.monthLongLabel(month)}에는 아직 기록이 없어요.</div>`;
@@ -498,6 +621,21 @@ function renderSettings() {
     </div>
   </section>
 
+  ${
+    S.templates().length
+      ? `<section class="card form-card">
+    <h2 class="h-sm">자주 먹는 메뉴</h2>
+    <ul class="tpl-list">${S.templates()
+      .map(
+        (t) => `<li><span><b>${esc(t.menu)}</b><small class="muted">${esc(TYPES[t.type]?.label || '')}${
+          t.ingredients && t.ingredients.length ? ` · 재료 ${t.ingredients.length}개` : ''
+        }</small></span><button class="icon-btn plain sm" data-action="del-tpl" data-id="${esc(t.id)}" aria-label="${esc(t.menu)} 빼기">${svg(P.close, 14)}</button></li>`,
+      )
+      .join('')}</ul>
+  </section>`
+      : ''
+  }
+
   <section class="card form-card">
     <h2 class="h-sm">기기 간 동기화 · GitHub</h2>
     <p class="hint">휴대폰과 PC의 기록을 맞추려면 본인 GitHub의 <b>비공개 저장소</b>와 연결하세요. 연결하지 않아도 이 기기에서는 그대로 쓸 수 있어요.</p>
@@ -599,6 +737,7 @@ function openMeal(id) {
   const d = F.d;
   const menus = T.recentValues(S.meals(), 'menu');
   const groc = [...new Set(T.purchasedItems().map((x) => x.name))];
+  const tpls = [...S.templates()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   openSheet(`
   <form class="sheet-form" data-form="meal" novalidate>
     ${sheetHead(F.isNew ? '끼니 기록' : '기록 수정', d.date)}
@@ -616,6 +755,13 @@ function openMeal(id) {
     </fieldset>
 
     <div class="field"><label for="f-menu">메뉴</label>
+      ${
+        tpls.length
+          ? `<div class="chips scroll-line tpl-row" role="group" aria-label="자주 먹는 메뉴">${tpls
+              .map((t) => `<button type="button" class="pill" data-action="use-tpl" data-id="${esc(t.id)}">${esc(t.menu)}</button>`)
+              .join('')}</div>`
+          : ''
+      }
       <input id="f-menu" class="input" data-f="menu" value="${esc(d.menu)}" placeholder="예) 닭가슴살 덮밥" autocomplete="off" list="dl-menu" maxlength="60">
       <datalist id="dl-menu">${menus.map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist>
     </div>
@@ -655,6 +801,7 @@ function openMeal(id) {
       <textarea id="f-memo" class="input" data-f="memo" rows="2" placeholder="맛, 양, 다음엔 이렇게…" maxlength="300">${esc(d.memo)}</textarea>
     </div>
     <label class="switch"><span>인스타 카드에 포함하기</span><input type="checkbox" data-f="inCard" ${d.inCard !== false ? 'checked' : ''}></label>
+    <label class="switch"><span>자주 먹는 메뉴로 저장<small>메뉴·유형·재료 구성을 다음에 한 번에 불러와요</small></span><input type="checkbox" data-f="saveTpl"></label>
     <button type="submit" class="btn block">저장하기</button>
     ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
   </form>`);
@@ -770,7 +917,18 @@ async function saveMeal() {
   }
   state.date = d.date;
   const isNew = F.isNew;
+  const saveTpl = F.saveTpl && d.menu;
   closeSheet();
+  if (saveTpl) {
+    const old = S.templates().find((t) => t.menu === d.menu);
+    S.upsert('templates', {
+      ...(old ? { id: old.id, createdAt: old.createdAt } : {}),
+      menu: d.menu,
+      type: d.type,
+      cost: d.type === 'home' ? 0 : d.cost,
+      ingredients: d.ingredients.map(({ name, size, price, portion, used }) => ({ name, size: size || '', price, portion: portion || 1, used: used || '' })),
+    });
+  }
   S.upsert('meals', d);
   toast(isNew ? '기록했어요' : '수정했어요');
 }
@@ -966,6 +1124,7 @@ sheet.addEventListener('input', (e) => {
     F.d[f] = num(el.value);
     if (f === 'amount') F.amountTouched = true;
   } else if (f === 'inCard') F.d.inCard = el.checked;
+  else if (f === 'saveTpl') return (F.saveTpl = el.checked);
   else F.d[f] = el.value;
   if (F.kind === 'meal') refreshMeal();
   else refreshPurchase();
@@ -1248,6 +1407,44 @@ document.addEventListener('click', async (e) => {
       Sync.schedule(500);
       return openProfiles();
     }
+    case 'goto-pantry':
+      state.ordersTab = 'pantry';
+      location.hash = '#orders';
+      return render();
+    case 'orders-tab':
+      state.ordersTab = btn.dataset.val;
+      return render();
+    case 'pantry-done': {
+      const p = S.getPurchase(btn.dataset.pid);
+      const i = Number(btn.dataset.i);
+      if (!p || !p.items || !p.items[i]) return;
+      const items = p.items.map((it, k) => (k === i ? { ...it, done: true } : it));
+      S.upsert('purchases', { ...p, items });
+      return toast(`${p.items[i].name}을(를) 다 쓴 것으로 표시했어요`);
+    }
+    case 'use-tpl': {
+      const t = S.templates().find((x) => x.id === btn.dataset.id);
+      if (!t || !F) return;
+      // 재료 가격은 가장 최근에 산 가격으로 다시 채워요
+      const latest = T.purchasedItems();
+      F.d.menu = t.menu;
+      F.d.type = t.type || 'home';
+      F.d.ingredients = (t.ingredients || []).map((g) => {
+        const hit = latest.find((x) => x.name === g.name && (x.size || '') === (g.size || '')) || latest.find((x) => x.name === g.name);
+        return hit ? { ...g, price: hit.price, size: hit.size } : { ...g };
+      });
+      if (F.d.type !== 'home') F.d.cost = Number(t.cost) || 0;
+      $('#f-menu', sheet).value = t.menu;
+      renderIngList();
+      refreshMeal();
+      return toast(`'${t.menu}'을(를) 불러왔어요`);
+    }
+    case 'del-tpl': {
+      const t = S.templates().find((x) => x.id === btn.dataset.id);
+      if (!t || !confirm(`'${t.menu}'을(를) 자주 먹는 메뉴에서 뺄까요?`)) return;
+      S.remove('templates', t.id);
+      return toast('뺐어요');
+    }
     case 'pick-store':
       F.d.store = (F.d.store || '').trim() === btn.dataset.val ? '' : btn.dataset.val;
       $('#p-store', sheet).value = F.d.store;
@@ -1387,7 +1584,7 @@ view.addEventListener('change', async (e) => {
 
 // ---------- 데이터 변경 · 동기화 ----------
 S.onChange((reason) => {
-  if (reason !== 'sync' && reason !== 'switch' && reason !== 'profiles') Sync.schedule();
+  if (!['sync', 'switch', 'profiles', 'others'].includes(reason)) Sync.schedule();
   if (reason === 'switch') photoURLs.clear();
   if (reason !== 'silent') render();
 });

@@ -45,6 +45,7 @@ function normalize(d) {
   return {
     meals: Array.isArray(out.meals) ? out.meals : [],
     purchases: Array.isArray(out.purchases) ? out.purchases : [],
+    templates: Array.isArray(out.templates) ? out.templates : [],
     prefs: {
       budget: 300000,
       handle: '',
@@ -158,6 +159,7 @@ export const getData = () => data;
 export const prefs = () => data.prefs;
 export const meals = () => data.meals.filter((m) => !m.deleted);
 export const purchases = () => data.purchases.filter((p) => !p.deleted);
+export const templates = () => data.templates.filter((t) => !t.deleted);
 export const getMeal = (id) => meals().find((m) => m.id === id);
 export const getPurchase = (id) => purchases().find((p) => p.id === id);
 
@@ -200,9 +202,45 @@ export function setPref(key, value, reason = 'local') {
 
 // 다른 기기(또는 백업 파일)의 기록과 합치기: 같은 기록은 더 최근에 고친 쪽을 남깁니다.
 export function merge(incoming, reason = 'sync') {
+  const changed = mergeCore(incoming);
+  if (changed) save(reason);
+  return changed;
+}
+
+// 다른 사용자의 기록을 잠깐 꺼내 계산할 때 (리포트의 '우리 집 전체')
+export function peek(id, fn) {
+  if (id === prof.active) return fn();
+  const saved = data;
+  data = normalize(read(dataKey(id), null));
+  try {
+    return fn();
+  } finally {
+    data = saved;
+  }
+}
+
+// 다른 사용자의 기록을 저장소에서 받아 이 기기에 합쳐 둡니다 (올리지는 않아요)
+export function mergeInto(id, incoming) {
+  if (id === prof.active) return merge(incoming);
+  const saved = data;
+  data = normalize(read(dataKey(id), null));
+  try {
+    const changed = mergeCore(incoming);
+    if (changed) write(dataKey(id), data);
+    return changed;
+  } finally {
+    data = saved;
+  }
+}
+
+export function notify(reason) {
+  listeners.forEach((fn) => fn(reason));
+}
+
+function mergeCore(incoming) {
   const r = normalize(incoming);
   let changed = false;
-  for (const kind of ['meals', 'purchases']) {
+  for (const kind of ['meals', 'purchases', 'templates']) {
     const map = new Map(data[kind].map((x) => [x.id, x]));
     for (const rec of r[kind]) {
       if (!rec || !rec.id) continue;
@@ -218,7 +256,6 @@ export function merge(incoming, reason = 'sync') {
     data.prefs = r.prefs;
     changed = true;
   }
-  if (changed) save(reason);
   return changed;
 }
 
