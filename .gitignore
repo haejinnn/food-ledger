@@ -1,0 +1,5 @@
+.DS_Store
+# 실수로 기록·백업 파일이 코드 저장소에 올라가지 않도록
+data/
+food-ledger-backup-*.json
+*.csv
