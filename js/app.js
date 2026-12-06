@@ -311,9 +311,8 @@ function entryItem(e) {
 
 function itemCell(i) {
   const unit = T.unitPrice(i.price, i.size);
-  return `<div><span class="nm">${esc(i.name)}${i.size ? ` <em>${esc(i.size)}</em>` : ''}</span><span class="num">${fmt(i.price)}</span>${
-    unit ? `<small>${esc(unit)}</small>` : ''
-  }</div>`;
+  const meta = [i.size, unit].filter(Boolean).join(' · ');
+  return `<div><span class="nm">${esc(i.name)}</span><small>${esc(meta)}</small><span class="num">${fmt(i.price)}</span></div>`;
 }
 
 // ---------- 월간 리포트 ----------
@@ -779,6 +778,7 @@ function openPurchase(id) {
     </div>
     <section class="cost-box">
       <div class="row"><h3>품목</h3><span class="hint">용량을 적으면 100g당 가격이 나와요</span></div>
+      <div class="item-row head" aria-hidden="true"><span>품목</span><span>용량</span><span class="r">가격</span><span></span></div>
       <div id="item-list"></div>
       <button type="button" class="link-btn self-start" data-action="add-item">+ 품목 추가</button>
     </section>
@@ -801,10 +801,9 @@ function renderItemList() {
     .map(
       (it, i) => `<div class="item-row" data-i="${i}">
       <input class="input nm" data-item="name" value="${esc(it.name)}" placeholder="품목 이름" aria-label="품목 이름" maxlength="40">
-      <button type="button" class="icon-btn plain sm" data-action="del-item" aria-label="품목 삭제">${svg(P.close, 16)}</button>
-      <input class="input sz" data-item="size" value="${esc(it.size || '')}" placeholder="용량·개수 (500g, 6입)" aria-label="용량이나 개수" maxlength="20">
-      <input class="input num pr" data-item="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="가격" aria-label="품목 가격">
-      <p class="unit" data-unit>${esc(T.unitPrice(it.price, it.size))}</p>
+      <input class="input sz" data-item="size" value="${esc(it.size || '')}" placeholder="500g" aria-label="용량이나 개수 (예: 500g, 6입)" maxlength="20">
+      <span class="pr-cell"><input class="input num pr" data-item="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="0" aria-label="품목 가격"><small data-unit>${esc(T.unitPrice(it.price, it.size))}</small></span>
+      <button type="button" class="icon-btn plain sm" data-action="del-item" aria-label="품목 삭제">${svg(P.close, 14)}</button>
     </div>`,
     )
     .join('');
