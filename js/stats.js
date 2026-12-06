@@ -177,6 +177,29 @@ export function unitPrice(price, size) {
   return `${s.unit}당 ${won(p / s.amount)}`;
 }
 
+/** 재료 한 줄의 원가: 쓴 양(g·ml·개)을 적었으면 단가로, 아니면 산 가격 × 비율로 */
+export function ingCost(it) {
+  const price = Number(it.price) || 0;
+  const s = parseSize(it.size);
+  const used = Number(it.used) || 0;
+  if (s && s.amount && used > 0) return (price * used) / s.amount;
+  return price * (Number(it.portion) || 1);
+}
+
+/** 구매 기록에 적힌 품목들 (최근 산 것부터, 같은 이름·용량은 한 번만) */
+export function purchasedItems() {
+  const seen = new Map();
+  const list = [...purchases()].sort((a, b) => (a.date === b.date ? (b.updatedAt || 0) - (a.updatedAt || 0) : a.date < b.date ? 1 : -1));
+  for (const p of list)
+    for (const it of p.items || []) {
+      const name = (it.name || '').trim();
+      if (!name) continue;
+      const key = `${name}|${it.size || ''}`;
+      if (!seen.has(key)) seen.set(key, { name, size: it.size || '', price: Number(it.price) || 0, date: p.date, store: p.store || '' });
+    }
+  return [...seen.values()];
+}
+
 // 재료 원가 입력을 돕기 위한 최근 장보기 품목 목록 (이름 → 가격)
 export function groceryItems() {
   const map = new Map();

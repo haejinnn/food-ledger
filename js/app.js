@@ -218,7 +218,7 @@ function renderHome() {
           const isTop = x === top && x.total > 0 && !isSel;
           const label = x.date === t ? '오늘' : T.DOW[T.parse(x.date).getDay()];
           return `<button class="col" data-action="goto-day" data-date="${x.date}" aria-label="${T.dayLabel(x.date)} ${won(x.total)}">
-            ${isTop ? `<span class="vl num warn">${(x.total / 1000).toFixed(1)}k</span>` : ''}
+            ${isTop ? `<span class="vl num warn">${fmt(x.total)}원</span>` : ''}
             <span class="b ${isSel ? 'hi' : isTop ? 'max' : ''}" style="height:${Math.round((x.total / max) * 70)}px"></span>
             <span class="lb ${isSel ? 'sel' : ''}">${label}</span></button>`;
         })
@@ -270,7 +270,7 @@ function renderOrders() {
 
   <button class="btn block ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기·구매 추가</button>
 
-  <div class="chips" role="group" aria-label="분류 필터">
+  <div class="chips fit-line" role="group" aria-label="분류 필터">
     <button class="pill" data-action="filter" data-val="all" aria-pressed="${state.filter === 'all'}">전체</button>
     ${cats.map(([k, c]) => `<button class="pill" data-action="filter" data-val="${k}" aria-pressed="${state.filter === k}">${c.label}</button>`).join('')}
   </div>
@@ -415,7 +415,7 @@ function renderReport() {
     <div class="chart wide">
       ${weeks
         .map(
-          (w) => `<div class="col"><span class="vl num ${w === topW && w.total ? 'warn strong' : ''}">${w.total ? (w.total / 1000).toFixed(1) + 'k' : '0'}</span>
+          (w) => `<div class="col"><span class="vl num ${w === topW && w.total ? 'warn strong' : ''}">${w.total ? fmt(w.total) + '원' : '0원'}</span>
           <span class="b ${w === topW && w.total ? 'max' : ''}" style="height:${Math.round((w.total / maxW) * 70)}px"></span><span class="lb">${w.label}</span></div>`,
         )
         .join('')}
@@ -558,7 +558,7 @@ function guessMeal() {
   const h = new Date().getHours();
   return h < 10 ? '아침' : h < 15 ? '점심' : h < 21 ? '저녁' : '간식';
 }
-const ingCost = (list) => Math.round(T.sum(list, (it) => (Number(it.price) || 0) * (Number(it.portion) || 1)));
+const ingCost = (list) => Math.round(T.sum(list, T.ingCost));
 
 function openSheet(html) {
   sheet.innerHTML = html;
@@ -598,7 +598,7 @@ function openMeal(id) {
   F.d.ingredients = Array.isArray(F.d.ingredients) ? F.d.ingredients : [];
   const d = F.d;
   const menus = T.recentValues(S.meals(), 'menu');
-  const groc = [...T.groceryItems().keys()];
+  const groc = [...new Set(T.purchasedItems().map((x) => x.name))];
   openSheet(`
   <form class="sheet-form" data-form="meal" novalidate>
     ${sheetHead(F.isNew ? '끼니 기록' : '기록 수정', d.date)}
@@ -622,10 +622,18 @@ function openMeal(id) {
 
     <section class="cost-box" id="home-box">
       <div class="row"><h3>재료 원가로 계산</h3></div>
-      <p class="hint">장본 품목 이름을 고르면 가격이 채워져요. 사용량은 산 양 중 이번에 쓴 비율이에요.</p>
-      <div class="ing head" aria-hidden="true"><span>재료</span><span>산 가격</span><span>사용량</span><span></span></div>
+      <p class="hint">구매한 품목에서 고르면 가격·용량이 채워져요. 쓴 양(g)을 적으면 그만큼만 계산해요.</p>
+      <div class="ing head" aria-hidden="true"><span>재료</span><span class="r">산 가격</span><span class="r">쓴 양</span><span></span></div>
       <div id="ing-list"></div>
-      <button type="button" class="link-btn self-start" data-action="add-ing">+ 재료 추가</button>
+      <div class="ing-picker" id="ing-picker" hidden>
+        <input class="input" id="ing-search" placeholder="구매한 품목 검색" autocomplete="off" aria-label="구매한 품목 검색">
+        <ul class="pick-list" id="pick-list"></ul>
+        <div class="grid2">
+          <button type="button" class="btn ghost" data-action="ing-manual">직접 입력</button>
+          <button type="button" class="btn" data-action="ing-picker-close">완료</button>
+        </div>
+      </div>
+      <button type="button" class="link-btn self-start" data-action="add-ing" id="add-ing">+ 재료 추가</button>
       <div class="field" id="home-manual"><label for="f-homecost" class="hint">재료 없이 원가만 적어도 돼요</label>
         <div class="money"><span>₩</span><input id="f-homecost" data-f="cost" inputmode="numeric" placeholder="0" value="${fmt(d.cost)}"></div>
       </div>
@@ -654,15 +662,56 @@ function openMeal(id) {
   refreshMeal();
 }
 
+const sizeUnit = (s) => (s ? (s.kind === 'ea' ? s.unit : s.kind) : '');
+const ingCostText = (it) => (Number(it.price) ? won(T.ingCost(it)) : '');
+
 function ingRow(it, i) {
+  const s = T.parseSize(it.size);
+  // 용량을 알면 쓴 양을 g·ml·개로, 모르면 산 양 중 비율로 고릅니다
+  const use = s
+    ? `<span class="cell use-cell"><input class="input num" data-ing="used" inputmode="decimal" value="${it.used ? esc(String(it.used)) : ''}" placeholder="전부" aria-label="쓴 양 (${sizeUnit(s)})"><i>${esc(sizeUnit(s))}</i><small data-cost>${ingCostText(it)}</small></span>`
+    : `<span class="cell"><select class="input" data-ing="portion" aria-label="사용량">${PORTIONS.map(
+        ([v, l]) => `<option value="${v}" ${Math.abs((Number(it.portion) || 1) - v) < 1e-6 ? 'selected' : ''}>${l}</option>`,
+      ).join('')}</select><small data-cost>${ingCostText(it)}</small></span>`;
   return `<div class="ing" data-i="${i}">
     <input class="input" data-ing="name" list="dl-groc" value="${esc(it.name)}" placeholder="재료" aria-label="재료 이름" maxlength="40">
-    <input class="input num" data-ing="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="가격" aria-label="산 가격">
-    <select class="input" data-ing="portion" aria-label="사용량">${PORTIONS.map(
-      ([v, l]) => `<option value="${v}" ${Math.abs((Number(it.portion) || 1) - v) < 1e-6 ? 'selected' : ''}>${l}</option>`,
-    ).join('')}</select>
-    <button type="button" class="icon-btn plain sm" data-action="del-ing" aria-label="재료 삭제">${svg(P.close, 16)}</button>
+    <span class="cell"><input class="input num" data-ing="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="가격" aria-label="산 가격"><small>${esc(it.size || '')}</small></span>
+    ${use}
+    <button type="button" class="icon-btn plain sm" data-action="del-ing" aria-label="재료 삭제">${svg(P.close, 14)}</button>
   </div>`;
+}
+
+// 구매한 품목 고르기
+function renderPickList() {
+  const box = $('#pick-list', sheet);
+  if (!box) return;
+  const q = ($('#ing-search', sheet).value || '').replace(/\s+/g, '');
+  const added = new Set(F.d.ingredients.map((x) => `${(x.name || '').trim()}|${x.size || ''}`));
+  const list = F.pickItems.map((x, k) => ({ ...x, k })).filter((x) => !q || x.name.replace(/\s+/g, '').includes(q));
+  box.innerHTML = list.length
+    ? list
+        .slice(0, 40)
+        .map((x) => {
+          const on = added.has(`${x.name}|${x.size}`);
+          const unit = T.unitPrice(x.price, x.size);
+          return `<li><button type="button" class="pick ${on ? 'on' : ''}" data-action="pick-ing" data-k="${x.k}" aria-pressed="${on}">
+            <span class="nm">${esc(x.name)}</span>
+            <small>${esc([x.size, unit].filter(Boolean).join(' · '))}</small>
+            <span class="num">${on ? '추가됨' : fmt(x.price)}</span></button></li>`;
+        })
+        .join('')
+    : `<li class="hint empty">${F.pickItems.length ? '찾는 품목이 없어요' : '아직 구매 기록에 적힌 품목이 없어요. 직접 입력해 주세요'}</li>`;
+}
+
+function toggleIngPicker(open) {
+  const pk = $('#ing-picker', sheet);
+  pk.hidden = !open;
+  $('#add-ing', sheet).hidden = open;
+  if (open) {
+    F.pickItems = T.purchasedItems();
+    $('#ing-search', sheet).value = '';
+    renderPickList();
+  }
 }
 function renderIngList() {
   $('#ing-list', sheet).innerHTML = F.d.ingredients.map(ingRow).join('');
@@ -759,13 +808,13 @@ function openPurchase(id) {
       <p class="hint" id="scan-status" role="status" aria-live="polite"></p>
     </section>
     <fieldset><legend>분류</legend>
-      <div class="seg cols3">${Object.entries(CATS)
+      <div class="seg one-line">${Object.entries(CATS)
         .map(([k, c]) => `<button type="button" class="chip" data-group="category" data-val="${k}">${c.label}</button>`)
         .join('')}</div>
     </fieldset>
     <p class="hint warn-box" id="dup-hint">끼니 기록에서 배달·외식·카페 금액을 넣었다면 여기에 또 적지 않아도 돼요. 두 번 더해져요.</p>
     <fieldset><legend>구매처</legend>
-      <div class="chips store-chips">${storeChips
+      <div class="chips store-chips scroll-line">${storeChips
         .map((v) => `<button type="button" class="chip" data-action="pick-store" data-val="${esc(v)}">${esc(v)}</button>`)
         .join('')}</div>
     </fieldset>
@@ -882,17 +931,26 @@ sheet.addEventListener('input', (e) => {
   const el = e.target;
   if (el.dataset.ing) {
     const it = F.d.ingredients[Number(el.closest('.ing').dataset.i)];
+    const row = el.closest('.ing');
     if (el.dataset.ing === 'name') {
       it.name = el.value;
-      const price = T.groceryItems().get(el.value.trim());
-      if (price && !Number(it.price)) {
-        it.price = price;
-        el.closest('.ing').querySelector('[data-ing="price"]').value = fmt(price);
+      const hit = T.purchasedItems().find((x) => x.name === el.value.trim());
+      if (hit && !Number(it.price)) {
+        // 목록에서 고른 이름이면 가격·용량을 채우고 줄을 다시 그려요
+        Object.assign(it, { price: hit.price, size: hit.size });
+        const i = Number(row.dataset.i);
+        renderIngList();
+        $(`#ing-list .ing[data-i="${i}"] [data-ing="name"]`, sheet).focus();
+        return refreshMeal();
       }
     } else if (el.dataset.ing === 'price') it.price = num(el.value);
+    else if (el.dataset.ing === 'used') it.used = parseFloat(el.value) || '';
     else it.portion = Number(el.value);
+    const c = row.querySelector('[data-cost]');
+    if (c) c.textContent = ingCostText(it);
     return refreshMeal();
   }
+  if (el.id === 'ing-search') return renderPickList();
   if (el.dataset.item) {
     const row = el.closest('.item-row');
     const it = F.d.items[Number(row.dataset.i)];
@@ -1122,6 +1180,22 @@ document.addEventListener('click', async (e) => {
       F.photoRemoved = true;
       return refreshMeal();
     case 'add-ing':
+      toggleIngPicker(true);
+      return $('#pick-list', sheet).scrollIntoView({ block: 'nearest' });
+    case 'ing-picker-close':
+      return toggleIngPicker(false);
+    case 'pick-ing': {
+      const x = F.pickItems[Number(btn.dataset.k)];
+      if (!x) return;
+      const i = F.d.ingredients.findIndex((g) => (g.name || '').trim() === x.name && (g.size || '') === x.size);
+      if (i >= 0) F.d.ingredients.splice(i, 1);
+      else F.d.ingredients.push({ name: x.name, size: x.size, price: x.price, portion: 1, used: '' });
+      renderIngList();
+      renderPickList();
+      return refreshMeal();
+    }
+    case 'ing-manual':
+      toggleIngPicker(false);
       F.d.ingredients.push({ name: '', price: 0, portion: 1 });
       renderIngList();
       refreshMeal();
@@ -1257,7 +1331,7 @@ document.addEventListener('click', async (e) => {
           TYPES[m.type]?.label || '',
           m.menu,
           m.cost || 0,
-          (m.ingredients || []).map((i) => `${i.name} ${Math.round((i.price || 0) * (i.portion || 1))}`).join(' / '),
+          (m.ingredients || []).map((i) => `${i.name}${i.used ? ` ${i.used}${sizeUnit(T.parseSize(i.size))}` : ''} ${Math.round(T.ingCost(i))}`).join(' / '),
           m.rating || '',
           m.memo,
         ]);
