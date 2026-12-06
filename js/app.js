@@ -408,7 +408,7 @@ function batchSection() {
           <button class="pt-main plain" data-action="edit-batch" data-id="${esc(b.id)}">
             <div class="row"><b class="nm">${esc(b.menu)}</b><span class="num left">남은 ${i.left}끼 <small>/ ${i.servings}끼</small></span></div>
             <div class="meter"><i style="width:${Math.max(4, (i.left / i.servings) * 100)}%"></i></div>
-            <span class="meta">${age} · ${b.storage === 'freezer' ? '냉동' : '냉장'} · 한 끼 ${won(i.per)}${i.old ? ` · <b class="warn">${b.storage === 'freezer' ? '한 달 넘음' : '빨리 먹어요'}</b>` : ''}</span>
+            <span class="meta">${age} · ${b.storage === 'freezer' ? '냉동' : '냉장'} · 한 끼 ${won(i.per)}${b.nutr ? ` · ${fmt(b.nutr.kcal / i.servings)}kcal` : ''}${i.old ? ` · <b class="warn">${b.storage === 'freezer' ? '한 달 넘음' : '빨리 먹어요'}</b>` : ''}</span>
           </button>
           <div class="pt-act">
             <button class="btn sm" data-action="eat-batch" data-id="${esc(b.id)}">한 끼 먹기</button>
@@ -434,7 +434,7 @@ function pastBatches() {
     .map((b) => {
       const i = T.batchInfo(b);
       return `<li><button class="plain" data-action="edit-batch" data-id="${esc(b.id)}">
-        <b>${esc(b.menu)}</b><span class="meta">${T.shortDay(b.date)} · ${i.eaten}/${i.servings}끼 먹음${b.closed === 'discarded' ? ' · 남은 건 버림' : ''}</span>
+        <b>${esc(b.menu)}</b><span class="meta">${T.shortDay(b.date)} · ${i.eaten}/${i.servings}끼 먹음${b.closed === 'discarded' ? ' · 남은 건 버림' : ''}${b.nutr ? ` · 한 끼 ${fmt(b.nutr.kcal / i.servings)}kcal` : ''}</span>
         <span class="num">한 끼 ${won(i.per)}</span></button></li>`;
     })
     .join('')}</ul></details>`;
@@ -1014,7 +1014,7 @@ function openMeal(id) {
     <div class="batch-pick" id="batch-pick">
       <span class="lbl">만들어 둔 음식에서 한 끼</span>
       <div class="chips scroll-line">${bs
-        .map((b) => `<button type="button" class="pill" data-action="use-batch" data-id="${esc(b.id)}">${esc(b.menu)} · 남은 ${b.info.left}끼</button>`)
+        .map((b) => `<button type="button" class="pill" data-action="use-batch" data-id="${esc(b.id)}">${esc(b.menu)} · 남은 ${b.info.left}끼${b.nutr ? ` · ${fmt(b.nutr.kcal / b.info.servings)}kcal` : ''}</button>`)
         .join('')}<button type="button" class="pill ghost" data-action="new-batch">+ 대량 조리 기록</button></div>
     </div>
     <div class="batch-on" id="batch-on" hidden>
@@ -1410,7 +1410,21 @@ function openBatch(id) {
       </div>
       <div class="row total"><span>재료비 합계</span><b class="num" id="home-total"></b></div>
       <datalist id="dl-groc">${groc.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
-      <div class="batch-nutr"><span class="hint" id="nutr-sum"></span><div id="nutr-unknown"></div><div id="food-new"></div></div>
+      <div class="batch-nutr">
+        <div class="row"><h3>영양</h3><span class="nutr-sum num" id="b-nutr-one"></span></div>
+        <span class="hint" id="nutr-sum"></span><div id="nutr-unknown"></div><div id="food-new"></div>
+        <details class="nutr-manual" ${d.nutrManual && Number(d.nutrManual.kcal) ? 'open' : ''}><summary>직접 적기 (한 끼 기준)</summary>
+          <div class="nm-grid">${[
+            ['kcal', '열량 kcal'],
+            ['c', '탄수화물 g'],
+            ['p', '단백질 g'],
+            ['f', '지방 g'],
+          ]
+            .map(([k, l]) => `<label><span>${l}</span><input class="input num" data-bm="${k}" inputmode="decimal" value="${d.nutrManual && d.nutrManual[k] !== undefined && d.nutrManual[k] !== '' ? esc(String(d.nutrManual[k])) : ''}"></label>`)
+            .join('')}</div>
+          <p class="hint">재료로 계산이 안 되거나 레시피 영양을 알면 한 끼 기준으로 적어 주세요. 열량을 비우면 다시 재료로 계산해요.</p>
+        </details>
+      </div>
     </section>
     <div class="field"><label for="b-serv">몇 끼 분량</label>
       <div class="serv-row">
@@ -1449,14 +1463,27 @@ function refreshBatch() {
   const c = $('#b-cost', sheet);
   if (c !== document.activeElement) c.value = fmt(d.cost);
   $('#b-per', sheet).textContent = `한 끼 ${won((Number(d.cost) || 0) / Math.max(1, num(d.servings)))}`;
-  const r = N.ingredientsNutr(d.ingredients);
   const sv = Math.max(1, num(d.servings));
-  $('#nutr-sum', sheet).innerHTML = r.n
-    ? `영양 전체 ${N.kcalText(r.n.kcal)} · 한 끼 약 <b>${N.nutrText(N.roundN(N.addN(N.ZERO(), r.n, 1 / sv)), false)}</b>`
-    : d.ingredients.length
-      ? '재료 용량을 알면 영양도 자동으로 계산해요.'
-      : '';
-  $('#nutr-unknown', sheet).innerHTML = unknownHtml(r.unknown);
+  const total = batchTotal(d);
+  const one = total.n ? N.roundN(N.addN(N.ZERO(), total.n, 1 / sv)) : null;
+  $('#b-nutr-one', sheet).textContent = one ? `한 끼 ${N.nutrText(one, !total.manual)}` : '–';
+  $('#nutr-sum', sheet).innerHTML = total.manual
+    ? `직접 적은 한 끼 값 × ${sv}끼 = 전체 ${N.kcalText(total.n.kcal)}`
+    : total.n
+      ? `재료로 계산한 전체 ${N.kcalText(total.n.kcal)} ÷ ${sv}끼 · 추정치예요`
+      : d.ingredients.length
+        ? '재료 용량을 알면 영양도 자동으로 계산해요. 아래 직접 적기도 돼요.'
+        : '재료를 추가하면 영양이 자동으로 계산돼요.';
+  $('#nutr-unknown', sheet).innerHTML = total.manual ? '' : unknownHtml(total.unknown);
+}
+
+// 대량 조리 전체 영양: 직접 적은 한 끼 값 × 끼니 수, 없으면 재료 합계
+function batchTotal(d) {
+  const m = d.nutrManual;
+  const sv = Math.max(1, num(d.servings));
+  if (m && Number(m.kcal) > 0) return { n: N.roundN(N.addN(N.ZERO(), m, sv)), manual: true, unknown: [] };
+  const r = N.ingredientsNutr(d.ingredients);
+  return { n: r.n, manual: false, unknown: r.unknown };
 }
 
 function saveBatch() {
@@ -1468,7 +1495,8 @@ function saveBatch() {
   if (d.ingredients.length) d.cost = ingCost(d.ingredients);
   d.cost = Number(d.cost) || 0;
   d.servings = Math.max(1, num(d.servings));
-  const nr = N.ingredientsNutr(d.ingredients);
+  if (!d.nutrManual || !Number(d.nutrManual.kcal)) delete d.nutrManual;
+  const nr = batchTotal(d);
   if (nr.n) d.nutr = nr.n;
   else delete d.nutr;
   const isNew = F.isNew;
@@ -1783,6 +1811,12 @@ sheet.addEventListener('input', (e) => {
     m[el.dataset.nm] = el.value === '' ? '' : parseFloat(el.value) || 0;
     F.d.nutrManual = m;
     return renderNutr();
+  }
+  if (el.dataset.bm) {
+    const m = { ...(F.d.nutrManual || {}) };
+    m[el.dataset.bm] = el.value === '' ? '' : parseFloat(el.value) || 0;
+    F.d.nutrManual = m;
+    return refreshBatch();
   }
   if (el.dataset.fn) {
     F.foodNew[el.dataset.fn] = el.value === '' ? '' : parseFloat(el.value) || 0;
