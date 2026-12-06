@@ -245,13 +245,32 @@ function cleanName(s) {
     else if (f.kind === 'c' && !count) count = f.text;
     else if (f.kind === 'q' && f.n > 1) qty = f.n;
   }
-  // 이름 끝에 붙은 용량(서울우유 1L)도 따로 뺍니다
-  const tail = name.match(/\s(\d+(?:\.\d+)?\s*(?:kg|g|ml|L|l))$/i);
-  if (tail && !weight) {
-    weight = fixSpec(tail[1]).text;
+  // 이름 끝에 붙은 용량·개수(서울우유 1L, 대파 1단, 믹스넛 20봉)도 따로 뺍니다
+  const tail = name.match(/\s(\d+(?:\.\d+)?\s*(?:kg|g|ml|L|l|개입|입|봉|팩|구|단|개))$/i);
+  if (tail) {
+    const f = fixSpec(tail[1]);
+    if (f && f.kind === 'w' && !weight) weight = f.text;
+    else if (f && f.kind !== 'w' && !count && f.n > 1) count = f.text;
+    else if (f && f.kind === 'q' && f.n > 1) qty = Math.max(qty, f.n);
     name = name.slice(0, tail.index).trim();
   }
   return { name: name.slice(0, 40), size: weight || count, qty };
+}
+
+// 상품명에서 핵심 단어만 남깁니다: '광식이농장 줄기째 수확해 더 신선한 토마토' → '토마토'
+// 한국어 상품명은 대개 마지막 단어가 품목이라, 끝의 등급·포장 말을 건너뛰고 마지막 단어를 고른 뒤
+// 앞에 붙은 수식어(햇·통·국산·유기농 등)를 떼어 냅니다.
+const TAIL_SKIP = /^(특|특품|특대|대|중|소|대용량|실속|가정용|벌크|세트|기획|증정|행사|한정|선물|못난이|정품|상품|외|등|포함)$/;
+const PREFIX = /^(국내산|국산|수입산|유기농|무농약|친환경|무항생제|냉동|냉장|손질|세척|햇|통|생)(?=[가-힣]{2,})/;
+export function coreName(name) {
+  const words = String(name || '')
+    .replace(/[()\[\]]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => /[가-힣a-zA-Z]/.test(w));
+  while (words.length > 1 && TAIL_SKIP.test(words[words.length - 1])) words.pop();
+  let w = words[words.length - 1] || String(name || '');
+  for (let i = 0; i < 2; i++) w = w.replace(PREFIX, '');
+  return w.slice(0, 20);
 }
 
 /** 인식한 글자 → { store, date, items:[{name, size, price, qty}], total } */
@@ -316,7 +335,7 @@ export function parseReceipt(text) {
     if (!c.name || hangul(c.name) < 1) continue;
     qty = Math.max(qty, c.qty);
     const size = qty > 1 ? (c.size ? `${c.size}×${qty}` : `${qty}개`) : c.size;
-    res.items.push({ name: c.name, size, price, qty });
+    res.items.push({ name: coreName(c.name), full: c.name, size, price, qty });
   }
   return res;
 }

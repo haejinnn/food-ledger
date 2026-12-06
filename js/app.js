@@ -849,7 +849,7 @@ function renderItemList() {
   $('#item-list', sheet).innerHTML = F.d.items
     .map(
       (it, i) => `<div class="item-row" data-i="${i}">
-      <input class="input nm" data-item="name" value="${esc(it.name)}" placeholder="품목 이름" aria-label="품목 이름" maxlength="40">
+      <input class="input nm" data-item="name" value="${esc(it.name)}" placeholder="품목 이름" aria-label="품목 이름" maxlength="40"${it.full ? ` title="${esc(it.full)}"` : ''}>
       <input class="input sz" data-item="size" value="${esc(it.size || '')}" placeholder="500g" aria-label="용량이나 개수 (예: 500g, 6입)" maxlength="20">
       <span class="pr-cell"><input class="input num pr" data-item="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="0" aria-label="품목 가격"><small data-unit>${esc(T.unitPrice(it.price, it.size))}</small></span>
       <button type="button" class="icon-btn plain sm" data-action="del-item" aria-label="품목 삭제">${svg(P.close, 14)}</button>
@@ -1032,7 +1032,7 @@ async function scanOne(file, entry) {
     const r = parseReceipt(text);
     let dup = 0;
     for (const it of r.items) {
-      const item = { name: it.name, size: it.size || '', price: it.price };
+      const item = { name: it.name, size: it.size || '', price: it.price, ...(it.full && it.full !== it.name ? { full: it.full } : {}) };
       if (F.d.items.some((x) => sameItem(x, item))) dup++;
       else F.d.items.push(item);
     }
