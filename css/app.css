@@ -113,6 +113,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .items-grid { margin: -4px 14px 12px 66px; padding: 10px 12px; background: #F8F7F3; border-radius: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; font-size: 12px; color: #4A4740; }
 .items-grid > div { display: flex; justify-content: space-between; gap: 6px; min-width: 0; }
 .items-grid span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.items-grid > div { flex-wrap: wrap; }
+.items-grid em { font-style: normal; color: var(--muted); }
+.items-grid small { flex-basis: 100%; color: var(--accent); font-size: 11px; margin-top: -2px; }
 .date-h { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); display: flex; justify-content: space-between; }
 .empty { text-align: center; padding: 28px 16px; color: var(--muted); font-size: 14px; line-height: 1.6; background: #fff; border: 1px dashed #D5D0C4; border-radius: 16px; }
 .empty .btn { margin-top: 12px; }
@@ -184,12 +187,20 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .photo-pick.has { height: 240px; border-style: solid; border-color: transparent; }
 .photo-pick.has > svg, .photo-pick.has > span { display: none; }
 .photo-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
-.scan-pick { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1.5px dashed #C9C4B8; border-radius: 16px; background: #EFECE5; color: var(--ink); cursor: pointer; }
-.scan-pick > svg { flex: none; color: var(--accent); }
-.scan-pick b { display: block; font-size: 15px; }
-.scan-pick small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
-.scan-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
-.scan-pick.busy { opacity: .6; pointer-events: none; }
+.scan-box { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1.5px dashed #C9C4B8; border-radius: 16px; background: #EFECE5; }
+.scan-head { display: flex; align-items: center; gap: 12px; }
+.scan-head > svg { flex: none; color: var(--accent); }
+.scan-head b { display: block; font-size: 15px; }
+.scan-head small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+.scan-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.scan-actions .btn { min-height: 44px; font-size: 14px; padding: 0 10px; position: relative; }
+.scan-thumbs { display: flex; gap: 6px; overflow-x: auto; }
+.scan-thumbs:empty { display: none; }
+.scan-thumb { flex: none; width: 56px; height: 72px; border-radius: 8px; background: #ddd center top / cover no-repeat; position: relative; overflow: hidden; border: 1px solid var(--line); }
+.scan-thumb b { position: absolute; inset: auto 0 0 0; background: rgba(27,26,23,.72); color: #fff; font-size: 11px; font-weight: 500; text-align: center; padding: 2px 0; }
+.scan-thumb.done b { background: rgba(46,125,79,.9); }
+.scan-thumb.fail b { background: rgba(180,50,40,.9); }
+.scan-thumb.run { outline: 2px solid var(--accent); }
 #scan-status:empty { display: none; }
 .store-chips .chip { padding: 0 14px; }
 .cost-box { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
@@ -197,7 +208,12 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .cost-box .total { border-top: 1px dashed var(--field); padding-top: 12px; margin-top: 4px; }
 .cost-box .total b { font-size: 24px; color: var(--accent); }
 .ing { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 70px 32px; gap: 6px; align-items: center; }
-.item-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 32px; gap: 6px; align-items: center; }
+.item-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 6px; align-items: center; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
+.item-row .nm { grid-column: 1 / 3; }
+.item-row .sz { grid-column: 1; }
+.item-row .pr { grid-column: 2; }
+.item-row .unit { grid-column: 1 / 4; margin: -2px 0 0 2px; font-size: 12px; color: var(--accent); font-weight: 500; }
+.item-row .unit:empty { display: none; }
 .ing .input, .item-row .input { height: 44px; font-size: 15px; padding: 0 10px; }
 .ing select.input { padding: 0 4px; }
 .ing.head, .item-row.head { font-size: 11px; color: var(--muted); }
@@ -232,3 +248,17 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
   body { background: #E9E5DC; }
   .app { background: var(--ground); box-shadow: 0 0 0 1px var(--line); }
 }
+
+/* 사용자 */
+.user-btn { width: 44px; height: 44px; border: 0; background: none; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.avatar.lg { width: 40px; height: 40px; font-size: 17px; }
+.user-row { justify-content: flex-start; gap: 10px; width: 100%; }
+.user-row .muted { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 13px; }
+.profile-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.profile-list li { display: grid; grid-template-columns: minmax(0, 1fr) 32px 32px; align-items: center; gap: 4px; }
+.profile { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: #fff; cursor: pointer; text-align: left; font-size: 16px; color: var(--ink); }
+.profile.on { border: 1.5px solid var(--ink); }
+.profile .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile .now { margin-left: auto; font-size: 12px; color: var(--accent); font-weight: 700; }
+.add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }

@@ -1,8 +1,10 @@
 // 기록 저장소: 기록(JSON)은 localStorage, 사진은 IndexedDB에 저장합니다.
 // 삭제는 "삭제 표시(tombstone)"로 남겨서 다른 기기와 동기화할 때도 지워지게 합니다.
 
-const DATA_KEY = 'fl.data.v1';
 const SETTINGS_KEY = 'fl.settings.v1';
+const PROFILES_KEY = 'fl.profiles.v1';
+// 사용자마다 기록을 따로 저장합니다. 처음 사용자('main')는 예전 저장 위치를 그대로 써요.
+const dataKey = (id) => (id === 'main' ? 'fl.data.v1' : `fl.data.v1.${id}`);
 
 export const MEALS = ['아침', '점심', '저녁', '간식'];
 
@@ -53,7 +55,90 @@ function normalize(d) {
   };
 }
 
-let data = normalize(read(DATA_KEY, null));
+// ---- 사용자(프로필) ----
+// 목록은 이 기기에 저장하고, 동기화할 때 저장소의 data/profiles.json과 합칩니다.
+function readProfiles() {
+  const p = read(PROFILES_KEY, null) || {};
+  const list = Array.isArray(p.list) ? p.list.filter((x) => x && x.id) : [];
+  if (!list.some((x) => x.id === 'main')) list.unshift({ id: 'main', name: '나', updatedAt: 0 });
+  const active = list.some((x) => x.id === p.active && !x.deleted) ? p.active : 'main';
+  return { list, active };
+}
+let prof = readProfiles();
+const saveProfiles = () => write(PROFILES_KEY, prof);
+
+export const profiles = () => prof.list.filter((x) => !x.deleted);
+export const allProfiles = () => prof.list;
+export const activeId = () => prof.active;
+export const activeProfile = () => prof.list.find((x) => x.id === prof.active);
+
+export function addProfile(name) {
+  const p = { id: uid(), name: String(name).trim().slice(0, 12), updatedAt: Date.now() };
+  prof.list.push(p);
+  saveProfiles();
+  listeners.forEach((fn) => fn('profiles'));
+  return p;
+}
+
+export function renameProfile(id, name) {
+  const p = prof.list.find((x) => x.id === id);
+  if (!p) return;
+  p.name = String(name).trim().slice(0, 12) || p.name;
+  p.updatedAt = Date.now();
+  saveProfiles();
+  listeners.forEach((fn) => fn('profiles'));
+}
+
+// 목록에서만 빼요. 저장소에 올라간 그 사용자의 기록 파일은 남아 있어요.
+export function removeProfile(id) {
+  const p = prof.list.find((x) => x.id === id);
+  if (!p || id === 'main' || id === prof.active) return;
+  p.deleted = true;
+  p.updatedAt = Date.now();
+  saveProfiles();
+  localStorage.removeItem(dataKey(id));
+  listeners.forEach((fn) => fn('profiles'));
+}
+
+export function switchProfile(id) {
+  if (!profiles().some((x) => x.id === id) || id === prof.active) return false;
+  prof.active = id;
+  saveProfiles();
+  data = normalize(read(dataKey(id), null));
+  listeners.forEach((fn) => fn('switch'));
+  return true;
+}
+
+/** 저장소의 사용자 목록과 합칩니다. 바뀌었으면 true */
+export function mergeProfiles(remote) {
+  let changed = false;
+  for (const r of Array.isArray(remote) ? remote : []) {
+    if (!r || !r.id) continue;
+    const local = prof.list.find((x) => x.id === r.id);
+    if (!local) {
+      prof.list.push({ id: r.id, name: String(r.name || '').slice(0, 12), updatedAt: r.updatedAt || 0, ...(r.deleted ? { deleted: true } : {}) });
+      changed = true;
+    } else if ((r.updatedAt || 0) > (local.updatedAt || 0)) {
+      Object.assign(local, { name: String(r.name || local.name).slice(0, 12), updatedAt: r.updatedAt, deleted: !!r.deleted });
+      if (!r.deleted) delete local.deleted;
+      changed = true;
+    }
+  }
+  let switched = false;
+  if (!profiles().some((x) => x.id === prof.active)) {
+    // 지금 쓰던 사용자가 다른 기기에서 빠졌으면 처음 사용자로 돌아가요
+    prof.active = 'main';
+    data = normalize(read(dataKey('main'), null));
+    switched = true;
+  }
+  if (changed) {
+    saveProfiles();
+    listeners.forEach((fn) => fn(switched ? 'switch' : 'profiles'));
+  }
+  return changed;
+}
+
+let data = normalize(read(dataKey(prof.active), null));
 const listeners = new Set();
 
 export function onChange(fn) {
@@ -61,7 +146,7 @@ export function onChange(fn) {
 }
 
 function save(reason = 'local') {
-  write(DATA_KEY, data);
+  write(dataKey(prof.active), data);
   listeners.forEach((fn) => fn(reason));
 }
 

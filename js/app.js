@@ -25,6 +25,8 @@ const P = {
   right: '<path d="M9 5l7 7-7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  paste: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h4"/>',
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
   cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/><path d="M3 4h2l2.5 11h11l2-8H6.5"/>',
   bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
@@ -127,7 +129,15 @@ const stepper = (action, label, prevLabel, nextLabel, nextDisabled) => `
     <button class="icon-btn plain" data-action="${action}" data-n="1" aria-label="${nextLabel}" ${nextDisabled ? 'disabled' : ''}>${svg(P.right, 18, 2)}</button>
   </div>`;
 
-const gearBtn = () => `<a class="icon-btn" href="#settings" aria-label="설정">${svg(P.gear, 20)}</a>`;
+// 지금 쓰는 사람: 이름 첫 글자 동그라미. 누르면 사용자 바꾸기
+const PROFILE_COLORS = ['#2E7D4F', '#C2562B', '#2B5FA8', '#7A4E22', '#5E4592', '#9A4510'];
+const profileColor = (id) => PROFILE_COLORS[Math.max(0, S.allProfiles().findIndex((x) => x.id === id)) % PROFILE_COLORS.length];
+const avatar = (p, cls = '') => `<span class="avatar ${cls}" style="background:${profileColor(p.id)}" aria-hidden="true">${esc([...(p.name || '?')][0])}</span>`;
+const userBtn = () => {
+  const p = S.activeProfile();
+  return `<button class="user-btn" data-action="profiles" aria-label="지금 사용자 ${esc(p.name)} · 사용자 바꾸기">${avatar(p)}</button>`;
+};
+const gearBtn = () => `${userBtn()}<a class="icon-btn" href="#settings" aria-label="설정">${svg(P.gear, 20)}</a>`;
 
 const badge = (t) => `<span class="badge" style="background:${t.bg};color:${t.fg}">${t.label}</span>`;
 
@@ -295,8 +305,15 @@ function entryItem(e) {
   return `<li><button class="item" data-action="edit-purchase" data-id="${esc(p.id)}">${ico}
       <span class="main"><span class="title">${esc(p.title || p.store || c.label)}</span><span class="meta">${meta.map(esc).join(' · ')}</span></span>
       <span class="amt"><b class="num">${won(e.amount)}</b></span></button>
-      ${items.length ? `<div class="items-grid">${items.map((i) => `<div><span>${esc(i.name)}</span><span class="num">${fmt(i.price)}</span></div>`).join('')}</div>` : ''}
+      ${items.length ? `<div class="items-grid">${items.map(itemCell).join('')}</div>` : ''}
     </li>`;
+}
+
+function itemCell(i) {
+  const unit = T.unitPrice(i.price, i.size);
+  return `<div><span class="nm">${esc(i.name)}${i.size ? ` <em>${esc(i.size)}</em>` : ''}</span><span class="num">${fmt(i.price)}</span>${
+    unit ? `<small>${esc(unit)}</small>` : ''
+  }</div>`;
 }
 
 // ---------- 월간 리포트 ----------
@@ -470,6 +487,12 @@ function renderSettings() {
   </header>
 
   <section class="card form-card">
+    <h2 class="h-sm">사용자</h2>
+    <p class="hint">사람마다 기록·예산이 따로 저장돼요. 같은 저장소에 연결하면 사용자 목록도 함께 맞춰져요.</p>
+    <button class="btn ghost user-row" data-action="profiles">${avatar(S.activeProfile())}<span>지금 사용자 <b>${esc(S.activeProfile().name)}</b></span><span class="muted">바꾸기·추가 ›</span></button>
+  </section>
+
+  <section class="card form-card">
     <h2 class="h-sm">가계부</h2>
     <div class="field"><label for="s-budget">한 달 식비 예산</label>
       <div class="money"><span>₩</span><input id="s-budget" inputmode="numeric" data-setpref="budget" value="${fmt(p.budget)}" placeholder="300,000"></div>
@@ -508,8 +531,8 @@ function renderSettings() {
 
   <section class="card form-card">
     <h2 class="h-sm">데이터</h2>
-    <p class="hint">끼니 ${S.meals().length}개 · 구매 ${S.purchases().length}개 저장됨</p>
-    <button class="btn block danger" data-action="wipe">모든 기록 삭제</button>
+    <p class="hint">${esc(S.activeProfile().name)}: 끼니 ${S.meals().length}개 · 구매 ${S.purchases().length}개 저장됨</p>
+    <button class="btn block danger" data-action="wipe">${esc(S.activeProfile().name)}의 모든 기록 삭제</button>
   </section>`;
 }
 
@@ -548,6 +571,7 @@ function closeSheet() {
 }
 sheet.addEventListener('close', () => {
   if (F && F.photoURL) URL.revokeObjectURL(F.photoURL);
+  if (F && F.scans) F.scans.forEach((s) => URL.revokeObjectURL(s.url));
   F = null;
   sheet.innerHTML = '';
 });
@@ -724,11 +748,17 @@ function openPurchase(id) {
   openSheet(`
   <form class="sheet-form" data-form="purchase" novalidate>
     ${sheetHead(F.isNew ? '장보기·구매 기록' : '구매 수정', d.date)}
-    <label class="scan-pick" id="scan-pick">${svg(P.receipt, 26, 1.6)}
-      <span><b>영수증·주문 내역 캡처로 채우기</b><small>품목과 금액을 읽어 와요. 이미지는 이 기기 밖으로 나가지 않아요</small></span>
-      <input type="file" accept="image/*" multiple data-f="scan" aria-label="영수증이나 주문 내역 캡처 고르기">
-    </label>
-    <p class="hint" id="scan-status" role="status" aria-live="polite"></p>
+    <section class="scan-box">
+      <div class="scan-head">${svg(P.receipt, 26, 1.6)}
+        <span><b>영수증·주문 내역 캡처로 채우기</b><small>여러 장도 한 번에 돼요. 복사한 이미지는 붙여넣기(PC는 ⌘/Ctrl+V). 이미지는 이 기기 밖으로 나가지 않아요</small></span>
+      </div>
+      <div class="scan-actions">
+        <label class="btn ghost">${svg(P.camera, 18)}사진 고르기<input type="file" accept="image/*" multiple data-f="scan" class="visually-hidden"></label>
+        <button type="button" class="btn ghost" data-action="paste-scan">${svg(P.paste, 18)}붙여넣기</button>
+      </div>
+      <div class="scan-thumbs" id="scan-thumbs"></div>
+      <p class="hint" id="scan-status" role="status" aria-live="polite"></p>
+    </section>
     <fieldset><legend>분류</legend>
       <div class="seg cols3">${Object.entries(CATS)
         .map(([k, c]) => `<button type="button" class="chip" data-group="category" data-val="${k}">${c.label}</button>`)
@@ -748,8 +778,7 @@ function openPurchase(id) {
       <input id="p-title" class="input" data-f="title" value="${esc(d.title)}" placeholder="예) 일주일 장보기" maxlength="60">
     </div>
     <section class="cost-box">
-      <div class="row"><h3>품목</h3><span class="hint">적어 두면 집밥 원가 계산에 쓰여요</span></div>
-      <div class="item-row head" aria-hidden="true"><span>품목</span><span>가격</span><span></span></div>
+      <div class="row"><h3>품목</h3><span class="hint">용량을 적으면 100g당 가격이 나와요</span></div>
       <div id="item-list"></div>
       <button type="button" class="link-btn self-start" data-action="add-item">+ 품목 추가</button>
     </section>
@@ -771,9 +800,11 @@ function renderItemList() {
   $('#item-list', sheet).innerHTML = F.d.items
     .map(
       (it, i) => `<div class="item-row" data-i="${i}">
-      <input class="input" data-item="name" value="${esc(it.name)}" placeholder="품목" aria-label="품목 이름" maxlength="40">
-      <input class="input num" data-item="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="가격" aria-label="품목 가격">
+      <input class="input nm" data-item="name" value="${esc(it.name)}" placeholder="품목 이름" aria-label="품목 이름" maxlength="40">
       <button type="button" class="icon-btn plain sm" data-action="del-item" aria-label="품목 삭제">${svg(P.close, 16)}</button>
+      <input class="input sz" data-item="size" value="${esc(it.size || '')}" placeholder="용량·개수 (500g, 6입)" aria-label="용량이나 개수" maxlength="20">
+      <input class="input num pr" data-item="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="가격" aria-label="품목 가격">
+      <p class="unit" data-unit>${esc(T.unitPrice(it.price, it.size))}</p>
     </div>`,
     )
     .join('');
@@ -808,6 +839,37 @@ function savePurchase() {
   toast(isNew ? '기록했어요' : '수정했어요');
 }
 
+// ---------- 사용자 바꾸기 ----------
+function openProfiles() {
+  const cur = S.activeId();
+  openSheet(`
+  <div class="sheet-form">
+    <div class="sheet-h"><button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button><h2>누가 기록하나요?</h2><span></span></div>
+    <ul class="profile-list">${S.profiles()
+      .map(
+        (p) => `<li>
+        <button class="profile ${p.id === cur ? 'on' : ''}" data-action="use-profile" data-id="${esc(p.id)}" aria-pressed="${p.id === cur}">
+          ${avatar(p, 'lg')}<span class="nm">${esc(p.name)}</span>${p.id === cur ? '<span class="now">사용 중</span>' : ''}
+        </button>
+        <button class="icon-btn plain sm" data-action="rename-profile" data-id="${esc(p.id)}" aria-label="${esc(p.name)} 이름 바꾸기">${svg(P.pencil, 16)}</button>
+        ${p.id !== 'main' && p.id !== cur ? `<button class="icon-btn plain sm" data-action="remove-profile" data-id="${esc(p.id)}" aria-label="${esc(p.name)} 목록에서 빼기">${svg(P.close, 16)}</button>` : '<span></span>'}
+      </li>`,
+      )
+      .join('')}</ul>
+    <div class="field"><label for="pf-new">사용자 추가</label>
+      <div class="add-row"><input id="pf-new" class="input" maxlength="12" placeholder="이름 (예: 해진, 민수)" enterkeyhint="done"><button type="button" class="btn" data-action="add-profile">추가</button></div>
+    </div>
+    <p class="hint">기록·예산·인스타 카드는 사람마다 따로예요. 동기화 토큰은 기기에 한 번만 넣으면 모든 사용자에게 쓰여요.</p>
+  </div>`);
+}
+
+sheet.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'pf-new' && !e.isComposing) {
+    e.preventDefault();
+    $('[data-action="add-profile"]', sheet).click();
+  }
+});
+
 // ---------- 이벤트 ----------
 sheet.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -833,9 +895,12 @@ sheet.addEventListener('input', (e) => {
     return refreshMeal();
   }
   if (el.dataset.item) {
-    const it = F.d.items[Number(el.closest('.item-row').dataset.i)];
+    const row = el.closest('.item-row');
+    const it = F.d.items[Number(row.dataset.i)];
     if (el.dataset.item === 'name') it.name = el.value;
+    else if (el.dataset.item === 'size') it.size = el.value;
     else it.price = num(el.value);
+    row.querySelector('[data-unit]').textContent = T.unitPrice(it.price, it.size);
     return refreshPurchase();
   }
   const f = el.dataset.f;
@@ -850,62 +915,146 @@ sheet.addEventListener('input', (e) => {
 });
 
 // 캡처 이미지에서 품목·금액·구매처·날짜를 읽어 폼에 채웁니다. 저장 전에 직접 확인·수정할 수 있어요.
-async function scanReceipts(files) {
+// 여러 장은 차례로 읽고, 겹쳐 찍힌 같은 품목(같은 이름·같은 가격)은 한 번만 넣어요.
+function queueScan(files) {
+  if (!F || F.kind !== 'purchase') return;
+  F.scans = F.scans || [];
+  const form = F;
+  for (const file of files) {
+    const entry = { url: URL.createObjectURL(file), state: 'wait', n: 0 };
+    F.scans.push(entry);
+    F.scanChain = (F.scanChain || Promise.resolve()).then(() => (F === form ? scanOne(file, entry) : null));
+  }
+  renderScans();
+}
+
+function renderScans() {
+  const box = $('#scan-thumbs', sheet);
+  if (!box || !F || !F.scans) return;
+  const label = { wait: '대기', run: '읽는 중', done: '', fail: '실패' };
+  box.innerHTML = F.scans
+    .map(
+      (s, i) =>
+        `<span class="scan-thumb ${s.state}" style="background-image:url('${s.url}')" aria-label="캡처 ${i + 1}: ${
+          s.state === 'done' ? `품목 ${s.n}개` : label[s.state]
+        }"><b>${s.state === 'done' ? `${s.n}개` : label[s.state]}</b></span>`,
+    )
+    .join('');
+}
+
+const sameItem = (a, b) => {
+  const k = (x) => String(x.name || '').replace(/\s+/g, '');
+  if (Number(a.price) !== Number(b.price)) return false;
+  const x = k(a);
+  const y = k(b);
+  if (!x || !y) return false;
+  if (x === y || x.includes(y) || y.includes(x)) return true;
+  // 글자 한두 개를 다르게 읽은 경우(줄기째/출기째)도 같은 품목으로 봐요
+  const grams = (t) => new Set([...t].slice(1).map((c, i) => t[i] + c));
+  const gx = grams(x);
+  const gy = grams(y);
+  let same = 0;
+  gx.forEach((g) => gy.has(g) && same++);
+  return (2 * same) / (gx.size + gy.size) >= 0.7;
+};
+
+async function scanOne(file, entry) {
+  const form = F;
   const status = (msg) => {
     const el = $('#scan-status', sheet);
-    if (el) el.textContent = msg;
+    if (el && F === form) el.textContent = msg;
   };
-  const pick = $('#scan-pick', sheet);
-  pick.classList.add('busy');
-  const form = F;
-  let found = 0;
-  const totals = [];
+  const idx = F.scans.indexOf(entry) + 1;
+  const pre = F.scans.length > 1 ? `${idx}/${F.scans.length}장 · ` : '';
+  entry.state = 'run';
+  renderScans();
   try {
     const { readImage, parseReceipt } = await import('./ocr.js');
-    for (const [i, file] of files.entries()) {
-      const pre = files.length > 1 ? `${i + 1}/${files.length}장 · ` : '';
-      const text = await readImage(file, (p, msg) => status(`${pre}${msg} ${Math.round(p * 100)}%`));
-      if (F !== form) return;
-      const r = parseReceipt(text);
-      for (const it of r.items) F.d.items.push({ name: it.qty > 1 ? `${it.name} ×${it.qty}` : it.name, price: it.price });
-      found += r.items.length;
-      if (r.total) totals.push(r.total);
-      if (r.store && !(F.d.store || '').trim()) {
-        F.d.store = r.store;
-        $('#p-store', sheet).value = r.store;
-      }
-      if (r.date && r.date <= T.today() && F.isNew) {
-        F.d.date = r.date;
-        $('#f-date', sheet).value = r.date;
-      }
+    const text = await readImage(file, (p, msg) => status(`${pre}${msg} ${Math.round(p * 100)}%`));
+    if (F !== form) return;
+    const r = parseReceipt(text);
+    let dup = 0;
+    for (const it of r.items) {
+      const item = { name: it.name, size: it.size || '', price: it.price };
+      if (F.d.items.some((x) => sameItem(x, item))) dup++;
+      else F.d.items.push(item);
     }
-    // 모든 캡처에서 결제 금액을 찾았으면 그걸 쓰고, 아니면 품목 합계를 씁니다
-    if (totals.length === files.length) {
-      F.d.amount = T.sum(totals, (v) => v);
+    entry.n = r.items.length - dup;
+    entry.total = r.total || 0;
+    entry.state = 'done';
+    if (r.store && !(F.d.store || '').trim()) {
+      F.d.store = r.store;
+      $('#p-store', sheet).value = r.store;
+    }
+    if (r.date && r.date <= T.today() && F.isNew) {
+      F.d.date = r.date;
+      $('#f-date', sheet).value = r.date;
+    }
+    // 읽은 캡처 모두에 결제 금액이 있으면 그 합을, 아니면 품목 합계를 결제 금액으로 씁니다
+    const done = F.scans.filter((s) => s.state === 'done');
+    if (done.every((s) => s.total)) {
+      F.d.amount = T.sum(done, (s) => s.total);
       F.amountTouched = true;
+      F.amountFromScan = true;
+    } else if (F.amountFromScan) {
+      F.amountTouched = false;
+      F.amountFromScan = false;
     }
     renderItemList();
     refreshPurchase();
+    const added = T.sum(done, (s) => s.n);
     status(
-      found
-        ? `품목 ${found}개를 읽었어요. 잘못 읽은 글자나 금액은 저장 전에 고쳐 주세요.`
-        : totals.length
+      added
+        ? `품목 ${added}개를 읽었어요${dup ? ` (겹친 품목 ${dup}개는 뺐어요)` : ''}. 잘못 읽은 글자나 금액은 저장 전에 고쳐 주세요.`
+        : r.total
           ? '품목은 못 찾았고 결제 금액만 읽었어요.'
           : '읽어 낸 품목이 없어요. 글자가 크게 보이게 캡처해서 다시 해 보거나 직접 입력해 주세요.',
     );
   } catch (err) {
-    if (F === form) status(err.message || '이미지를 읽지 못했어요');
+    entry.state = 'fail';
+    status(err.message || '이미지를 읽지 못했어요');
   } finally {
-    pick.classList.remove('busy');
+    if (F === form) renderScans();
   }
 }
+
+const imageFiles = (items) =>
+  [...(items || [])]
+    .filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
+    .map((i) => i.getAsFile())
+    .filter(Boolean);
+
+async function pasteFromClipboard() {
+  if (!navigator.clipboard || !navigator.clipboard.read) return toast('이 브라우저는 붙여넣기 버튼을 지원하지 않아요. 사진 고르기를 이용해 주세요');
+  try {
+    const files = [];
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith('image/'));
+      if (type) files.push(new File([await item.getType(type)], `paste.${type.split('/')[1]}`, { type }));
+    }
+    if (!files.length) return toast('복사해 둔 이미지가 없어요');
+    queueScan(files);
+  } catch {
+    toast('붙여넣기를 허용하지 않아서 이미지를 가져오지 못했어요');
+  }
+}
+
+// ⌘/Ctrl+V로 이미지를 붙여넣으면 장보기 기록을 열고 바로 읽어요
+document.addEventListener('paste', (e) => {
+  const files = imageFiles(e.clipboardData && e.clipboardData.items);
+  if (!files.length) return;
+  if (sheet.open && (!F || F.kind !== 'purchase')) return;
+  e.preventDefault();
+  if (!sheet.open) openPurchase();
+  queueScan(files);
+});
 
 sheet.addEventListener('change', async (e) => {
   const el = e.target;
   if (el.dataset.f === 'scan') {
     const files = [...(el.files || [])];
     el.value = '';
-    if (files.length && F && F.kind === 'purchase') scanReceipts(files);
+    if (files.length && F && F.kind === 'purchase') queueScan(files);
     return;
   }
   if (el.dataset.f === 'photo' && el.files && el.files[0]) {
@@ -983,10 +1132,49 @@ document.addEventListener('click', async (e) => {
       renderIngList();
       return refreshMeal();
     case 'add-item':
-      F.d.items.push({ name: '', price: 0 });
+      F.d.items.push({ name: '', size: '', price: 0 });
       renderItemList();
       refreshPurchase();
       return $$('#item-list [data-item="name"]', sheet).pop().focus();
+    case 'paste-scan':
+      return pasteFromClipboard();
+    case 'profiles':
+      return openProfiles();
+    case 'use-profile': {
+      const id = btn.dataset.id;
+      if (id === S.activeId()) return closeSheet();
+      closeSheet();
+      await Sync.flush();
+      S.switchProfile(id);
+      state.date = T.today();
+      state.month = T.today().slice(0, 7);
+      Sync.sync().catch(() => {});
+      return toast(`${S.activeProfile().name} 님으로 바꿨어요`);
+    }
+    case 'add-profile': {
+      const input = $('#pf-new', sheet);
+      const name = input.value.trim();
+      if (!name) return input.focus();
+      if (S.profiles().some((x) => x.name === name)) return toast('같은 이름의 사용자가 있어요');
+      S.addProfile(name);
+      Sync.schedule(500);
+      return openProfiles();
+    }
+    case 'rename-profile': {
+      const p = S.profiles().find((x) => x.id === btn.dataset.id);
+      const name = p && prompt('새 이름', p.name);
+      if (!name || !name.trim()) return;
+      S.renameProfile(p.id, name);
+      Sync.schedule(500);
+      return openProfiles();
+    }
+    case 'remove-profile': {
+      const p = S.profiles().find((x) => x.id === btn.dataset.id);
+      if (!p || !confirm(`${p.name} 님을 목록에서 뺄까요? 이 기기에 있는 ${p.name} 님의 기록은 지워지고, 동기화 저장소에 올라간 기록 파일은 남아 있어요.`)) return;
+      S.removeProfile(p.id);
+      Sync.schedule(500);
+      return openProfiles();
+    }
     case 'pick-store':
       F.d.store = (F.d.store || '').trim() === btn.dataset.val ? '' : btn.dataset.val;
       $('#p-store', sheet).value = F.d.store;
@@ -1089,8 +1277,9 @@ document.addEventListener('click', async (e) => {
         ? '모든 기록을 삭제할까요? 동기화된 다른 기기에서도 지워지고 되돌릴 수 없어요.'
         : '이 기기의 모든 기록을 삭제할까요? 되돌릴 수 없어요.';
       if (!confirm(msg) || !confirm('정말 삭제할까요?')) return;
+      const ids = S.meals().map((m) => m.photo).filter(Boolean);
       S.removeAll();
-      await S.clearPhotos();
+      await Promise.all(ids.map((id) => S.deletePhoto(id)));
       photoURLs.clear();
       return toast('모든 기록을 삭제했어요');
     }
@@ -1125,7 +1314,8 @@ view.addEventListener('change', async (e) => {
 
 // ---------- 데이터 변경 · 동기화 ----------
 S.onChange((reason) => {
-  if (reason !== 'sync') Sync.schedule();
+  if (reason !== 'sync' && reason !== 'switch' && reason !== 'profiles') Sync.schedule();
+  if (reason === 'switch') photoURLs.clear();
   if (reason !== 'silent') render();
 });
 

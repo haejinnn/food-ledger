@@ -1,11 +1,15 @@
 // GitHub 비공개 저장소와 기록 동기화 (선택 기능)
-// - 기록: data/ledger.json 한 파일
-// - 사진: data/photos/<id>.jpg
+// - 사용자 목록: data/profiles.json
+// - 기록: 처음 사용자는 data/ledger.json, 추가한 사용자는 data/u-<id>/ledger.json
+// - 사진: 같은 폴더 아래 photos/<id>.jpg
 // 토큰은 이 기기의 브라우저에만 저장되고, 기록 파일에는 들어가지 않습니다.
-import { getData, merge, getSettings, setSettings, meals, getPhoto, putPhoto } from './store.js';
+import { getData, merge, getSettings, setSettings, meals, getPhoto, putPhoto, activeId, allProfiles, mergeProfiles } from './store.js';
 
 const API = 'https://api.github.com';
-const DATA_PATH = 'data/ledger.json';
+const PROFILES_PATH = 'data/profiles.json';
+const baseDir = (pid) => (pid === 'main' ? 'data' : `data/u-${pid}`);
+const dataPath = (pid) => `${baseDir(pid)}/ledger.json`;
+const photoPath = (pid, id) => `${baseDir(pid)}/photos/${id}.jpg`;
 
 const statusListeners = new Set();
 let status = { state: 'idle', message: '' };
@@ -114,12 +118,49 @@ export function sync() {
   return running;
 }
 
+// 다른 사용자로 바꾸기 전에 지금 사용자의 기록을 마저 올리고, 진행 중인 동기화가 끝나길 기다립니다
+export async function flush() {
+  clearTimeout(timer);
+  try {
+    if (running) await running;
+    if (isConfigured()) await sync();
+  } catch {}
+}
+
+async function syncProfiles(c) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const file = await getFile(c, PROFILES_PATH);
+    let remoteText = '';
+    if (file) {
+      remoteText = new TextDecoder().decode(await fileBytes(c, PROFILES_PATH, file));
+      try {
+        mergeProfiles(JSON.parse(remoteText).profiles);
+      } catch {}
+    }
+    const list = allProfiles().map(({ id, name, updatedAt, deleted }) => ({ id, name, updatedAt: updatedAt || 0, ...(deleted ? { deleted } : {}) }));
+    const localText = JSON.stringify({ profiles: list }, null, 1);
+    if (localText === remoteText) return;
+    if (!file && list.length === 1 && list[0].id === 'main' && !list[0].updatedAt) return; // 사용자를 추가·변경한 적 없으면 파일을 만들지 않아요
+    try {
+      await putFile(c, PROFILES_PATH, textToB64(localText), file && file.sha, '사용자 목록 동기화');
+      return;
+    } catch (e) {
+      if ((e.status === 409 || e.status === 422) && attempt < 2) continue;
+      throw e;
+    }
+  }
+}
+
 async function doSync() {
   const c = config();
+  const pid = activeId();
+  const DATA_PATH = dataPath(pid);
   setStatus('syncing', '동기화 중…');
   try {
+    await syncProfiles(c);
     for (let attempt = 0; attempt < 3; attempt++) {
       const file = await getFile(c, DATA_PATH);
+      if (activeId() !== pid) throw new Error('사용자가 바뀌어 동기화를 멈췄어요. 다시 시도해 주세요.');
       let remoteText = '';
       if (file) {
         remoteText = new TextDecoder().decode(await fileBytes(c, DATA_PATH, file));
@@ -140,7 +181,7 @@ async function doSync() {
         throw e;
       }
     }
-    await pushPhotos(c);
+    await pushPhotos(c, pid);
     setSettings({ lastSync: Date.now() });
     setStatus('ok', '동기화 완료');
     return true;
@@ -150,15 +191,16 @@ async function doSync() {
   }
 }
 
-async function pushPhotos(c) {
+async function pushPhotos(c, pid) {
   const done = new Set(getSettings().photoSynced || []);
   for (const m of meals()) {
+    if (activeId() !== pid) return;
     if (!m.photo || done.has(m.photo)) continue;
     const blob = await getPhoto(m.photo);
     if (!blob) continue;
     const b64 = bytesToB64(new Uint8Array(await blob.arrayBuffer()));
     try {
-      await putFile(c, `data/photos/${m.photo}.jpg`, b64, null, '사진 추가');
+      await putFile(c, photoPath(pid, m.photo), b64, null, '사진 추가');
     } catch (e) {
       if (e.status !== 422) throw e; // 422 = 이미 올라가 있음
     }
@@ -171,7 +213,7 @@ async function pushPhotos(c) {
 export async function fetchPhoto(id) {
   if (!isConfigured()) return null;
   const c = config();
-  const path = `data/photos/${id}.jpg`;
+  const path = photoPath(activeId(), id);
   const file = await getFile(c, path);
   if (!file) return null;
   const blob = new Blob([await fileBytes(c, path, file)], { type: 'image/jpeg' });

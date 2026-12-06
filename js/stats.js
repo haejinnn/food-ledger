@@ -147,6 +147,36 @@ export function weekCard(ws) {
   return { start: ws, end: addDays(ws, 6), week: isoWeek(ws), days, ...mealStats(all) };
 }
 
+// 용량·개수 글자(500g, 1.5kg, 1L×2, 6입, 10개)를 해석합니다.
+export function parseSize(size) {
+  const t = String(size || '').replace(/\s+/g, '').toLowerCase();
+  if (!t) return null;
+  const mul = t.match(/[x×*](\d+)(?:개|봉|팩)?$/);
+  const k = mul ? Number(mul[1]) || 1 : 1;
+  const body = mul ? t.slice(0, mul.index) : t;
+  let m = body.match(/(\d+(?:\.\d+)?)(kg|g|ml|l)/);
+  if (m) {
+    const v = parseFloat(m[1]);
+    if (m[2] === 'kg') return { kind: 'g', amount: v * 1000 * k };
+    if (m[2] === 'g') return { kind: 'g', amount: v * k };
+    if (m[2] === 'l') return { kind: 'ml', amount: v * 1000 * k };
+    return { kind: 'ml', amount: v * k };
+  }
+  m = body.match(/(\d+)(개입|입|개|구|매|봉|팩|알|마리|장|단|인분)/);
+  if (m) return { kind: 'ea', amount: Number(m[1]) * k, unit: m[2] === '개입' || m[2] === '입' ? '개' : m[2] };
+  return null;
+}
+
+/** 가격과 용량으로 '100g당 399원' 같은 단가 글자를 만듭니다 */
+export function unitPrice(price, size) {
+  const s = parseSize(size);
+  const p = Number(price) || 0;
+  if (!s || !s.amount || !p) return '';
+  if (s.kind === 'g') return `100g당 ${won((p / s.amount) * 100)}`;
+  if (s.kind === 'ml') return `100ml당 ${won((p / s.amount) * 100)}`;
+  return `${s.unit}당 ${won(p / s.amount)}`;
+}
+
 // 재료 원가 입력을 돕기 위한 최근 장보기 품목 목록 (이름 → 가격)
 export function groceryItems() {
   const map = new Map();
