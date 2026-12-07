@@ -306,3 +306,15 @@ test('예전 끼니 다시 보기: 몰랐던 재료를 알게 돼 열량이 늘 
   // 지금 계산이 더 적으면(내 음식을 지웠을 때 등) 예전 값을 둬요
   assert.equal(N.refreshMealNutr({ ...m, nutr: { ...fresh, kcal: fresh.kcal + 100 }, nutrSrc: 'ing' }), null);
 });
+
+test('고른 음식 양은 0.2씩 바뀌고 소수 한 자리로 맞춰요', () => {
+  assert.equal(N.stepDishAmt(1, 1), 1.2);
+  assert.equal(N.stepDishAmt(1, -1), 0.8);
+  assert.equal(N.stepDishAmt(0.4, -1), 0.2);
+  assert.equal(N.stepDishAmt(0.2, -1), 0.2);
+  assert.equal(N.stepDishAmt(0.5, 1), 0.7);
+  assert.equal(N.stepDishAmt(10, 1), 10);
+  let a = 1;
+  for (let i = 0; i < 7; i++) a = N.stepDishAmt(a, 1);
+  assert.equal(a, 2.4);
+});

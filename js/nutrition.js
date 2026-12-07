@@ -174,6 +174,13 @@ export function stepExtra(x, dir) {
   return { ...x, g: Math.max(5, Math.min(2000, g + dir * step)) };
 }
 
+/** 고른 음식의 양을 0.2씩 바꿔요 (0.2 ~ 10, 소수 한 자리로 맞춰 0.30000000000000004 같은 값이 생기지 않게) */
+export const DISH_STEP = 0.2;
+export function stepDishAmt(amt, dir) {
+  const next = (Number(amt) || 1) + (dir > 0 ? DISH_STEP : -DISH_STEP);
+  return Math.round(Math.max(DISH_STEP, Math.min(10, next)) * 10) / 10;
+}
+
 // ---- 메뉴 이름으로 음식 자동 고르기 ----
 // 메뉴 이름에 음식 이름이 통째로 들어 있을 때만 골라요. 애매하면 고르지 않고 추천 칩만 보여 줘요.
 // 줄임말·브랜드는 아래 짝으로 바꿔 읽어요.

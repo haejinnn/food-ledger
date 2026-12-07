@@ -2447,9 +2447,9 @@ function renderNutr() {
       const amt = Number(x.amt) || 1;
       const autoTag = x.auto ? '<em class="ftag auto">자동</em>' : '';
       return `<div class="dish-row" data-i="${i}"><span class="nm">${esc(dish.name)}${autoTag}<small>${fmt(dish.kcal * amt)}kcal</small></span>
-        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="-0.5" aria-label="양 줄이기">−</button>
+        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="-1" aria-label="양 줄이기">−</button>
         <span class="amt num">${amt}<small>${esc(dish.unit)}</small></span>
-        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="0.5" aria-label="양 늘리기">+</button>
+        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="1" aria-label="양 늘리기">+</button>
         <button type="button" class="icon-btn plain sm" data-action="dish-del" aria-label="${esc(dish.name)} 빼기">${svg(P.close, 14)}</button></div>`;
     })
     .join('');
@@ -3422,7 +3422,7 @@ document.addEventListener('click', async (e) => {
       const i = Number(btn.closest('.dish-row').dataset.i);
       const x = F.d.dishes[i];
       if (x.ing) F.d.dishes[i] = N.stepExtra(x, n > 0 ? 1 : -1);
-      else x.amt = Math.max(0.5, Math.min(10, (Number(x.amt) || 1) + n));
+      else x.amt = N.stepDishAmt(x.amt, n);
       delete F.d.dishes[i].auto;
       return renderNutr();
     }
