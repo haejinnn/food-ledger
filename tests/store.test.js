@@ -201,3 +201,24 @@ test('되돌리기 시간 안에 앱을 닫았으면 다음에 열 때 사진을
   assert.equal(photos.has('used'), true);
   assert.deepEqual(S.getSettings().photoPending, []);
 });
+
+test('설정 합치기: 기기마다 다른 항목을 고쳐도 서로 덮어쓰지 않아요', () => {
+  freshUser();
+  S.setPref('budget', 400000);
+  const mine = S.prefs();
+  // 다른 기기는 예산은 안 건드리고 몸 정보만 더 나중에 고쳤어요
+  const other = { budget: 300000, body: { weight: 60 }, _t: { budget: 1, body: mine._t.budget + 10 }, updatedAt: mine._t.budget + 10 };
+  assert.equal(S.merge({ prefs: other }), true);
+  assert.equal(S.prefs().budget, 400000);
+  assert.deepEqual(S.prefs().body, { weight: 60 });
+});
+
+test('설정 합치기: 새 기기의 기본값이 저장소의 예전 설정을 덮지 않아요', () => {
+  freshUser();
+  S.setPref('handle', '@me'); // 새 기기에서 계정 이름만 적었어요
+  // 저장소에는 항목별 시각이 없던 예전 형식의 설정이 있어요
+  S.merge({ prefs: { budget: 500000, goal: '배달 0회', handle: '', updatedAt: 5 } });
+  assert.equal(S.prefs().budget, 500000);
+  assert.equal(S.prefs().goal, '배달 0회');
+  assert.equal(S.prefs().handle, '@me');
+});

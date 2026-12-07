@@ -121,17 +121,36 @@ export async function testConnection(c = config()) {
 }
 
 let running = null;
+let again = false;
 export function sync() {
   if (!isConfigured()) return Promise.resolve(false);
-  if (!running) running = doSync().finally(() => (running = null));
+  if (running) {
+    // 이미 올리는 중이면 그 사이 고친 기록을 놓치지 않게, 끝난 뒤 한 번 더 돌아요
+    again = true;
+    return running;
+  }
+  running = (async () => {
+    let r;
+    do {
+      again = false;
+      r = await doSync();
+    } while (again && isConfigured());
+    return r;
+  })().finally(() => {
+    running = null;
+    again = false;
+  });
   return running;
 }
 
 // 다른 사용자로 바꾸기 전에 지금 사용자의 기록을 마저 올리고, 진행 중인 동기화가 끝나길 기다립니다
 export async function flush() {
   clearTimeout(timer);
+  // 진행 중이던 동기화가 실패해도 마지막 기록은 한 번 더 올려 봐요
   try {
     if (running) await running;
+  } catch {}
+  try {
     if (isConfigured()) await sync();
   } catch {}
 }

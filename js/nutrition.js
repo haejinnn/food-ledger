@@ -22,19 +22,38 @@ export const nutrText = (n, approx = true) =>
   n ? `${approx ? '약 ' : ''}${kcalText(n.kcal)} · 탄 ${Math.round(n.c)} · 단 ${Math.round(n.p)} · 지 ${Math.round(n.f)}` : '';
 
 // ---- 음식 찾기 ----
-// 이름이 같거나, 상품명 안에 표의 이름이 들어 있으면 가장 긴 것을 고릅니다 ('국산 깐마늘' → 마늘).
-// 한 글자 이름(무, 파, 배…)은 끝에 붙은 경우만 인정해요 ('제주무' → 무, '파프리카' ≠ 파).
-function matchIn(list, q) {
+// 1) 이름이 같으면 그것.
+// 2) 상품명을 낱말로 나눠(용량·숫자는 빼고) 낱말 끝에 붙은 표의 이름을 찾아요. 한국어는 뒤가 중심이라
+//    뒤 낱말, 긴 이름을 먼저 봐요 ('국산 깐마늘 1kg' → 마늘, '김치만두' → 만두, '바나나우유' → 우유).
+// 3) 끝에 없으면 세 글자 이상 이름이 안에 들어 있을 때만 인정해요 ('삼겹살구이' → 삼겹살).
+//    두 글자 이하가 중간에 든 건 다른 음식인 경우가 많아 고르지 않아요 ('콜라겐' ≠ 콜라, '고추기름' ≠ 고추).
+const SIZE_RE = /\d+(?:[.,/]\d+)?\s*(?:kg|g|ml|l|개입|입|개|구|매|봉|팩|알|마리|장|단|인분|캔|병|묶음|망|통|송이|컵|포)?/gi;
+const COOK_RE = /^(볶음|구이|조림|무침|찜|전|나물|채|튀김|절임|장아찌)$/;
+function tokensOf(raw) {
+  return String(raw || '')
+    .replace(SIZE_RE, ' ')
+    .split(/[\s,()[\]/·+×*_-]+/)
+    .map(norm)
+    .filter(Boolean);
+}
+function matchIn(list, q, raw) {
   for (const r of list) if (norm(r.name) === q || r.alias.some((a) => norm(a) === q)) return r;
+  const toks = tokensOf(raw);
+  if (!toks.length) toks.push(q);
   let best = null;
-  let len = 0;
+  let score = 0;
   for (const r of list)
     for (const n of [r.name, ...r.alias]) {
       const k = norm(n);
-      if (k.length <= len) continue;
-      if (k.length >= 2 ? q.includes(k) : q.endsWith(k)) {
+      if (!k) continue;
+      let s = 0;
+      for (let i = 0; i < toks.length; i++) if (toks[i].endsWith(k)) s = Math.max(s, 1000 + i * 100 + k.length);
+      // '양파볶음', '감자조림'처럼 재료 이름 뒤에 조리법만 붙은 것도 인정해요
+      if (!s && k.length >= 2) for (const t of toks) if (t.startsWith(k) && COOK_RE.test(t.slice(k.length))) s = Math.max(s, 500 + k.length);
+      if (!s && k.length >= 3 && q.includes(k)) s = k.length;
+      if (s > score) {
         best = r;
-        len = k.length;
+        score = s;
       }
     }
   return best;
@@ -46,7 +65,7 @@ export function findFood(name) {
   if (!q) return null;
   const mine = foods().find((x) => norm(x.name) === q);
   if (mine) return { ...mine, kind: 'custom' };
-  return matchIn(INGREDIENTS, q);
+  return matchIn(INGREDIENTS, q, name);
 }
 
 export const getDish = (name) => DISHES.find((d) => d.name === name) || null;

@@ -205,3 +205,15 @@ test('재료 고르기: 가격 없이 등록한 있던 재료가 산 가격을 �
   S.upsert('purchases', { date: '2026-12-05', category: 'grocery', stock: true, title: '원래 있던 재료', amount: 0, items: [{ name: '계란', size: '10구', price: 0 }] });
   assert.equal(T.purchasedItems().find((x) => x.name === '계란').price, 5000);
 });
+
+test('용량 글자 해석: 묶음 수, 캔·병·묶음, 소수·분수', () => {
+  assert.deepEqual(T.parseSize('355ml×24입'), { kind: 'ml', amount: 8520 });
+  assert.deepEqual(T.parseSize('500ml*6캔'), { kind: 'ml', amount: 3000 });
+  assert.deepEqual(T.parseSize('1.5L x 2병'), { kind: 'ml', amount: 3000 });
+  assert.deepEqual(T.parseSize('10개입x2'), { kind: 'ea', amount: 20, unit: '개' });
+  assert.deepEqual(T.parseSize('6캔'), { kind: 'ea', amount: 6, unit: '캔' });
+  assert.deepEqual(T.parseSize('2묶음'), { kind: 'ea', amount: 2, unit: '묶음' });
+  assert.deepEqual(T.parseSize('0.5개'), { kind: 'ea', amount: 0.5, unit: '개' });
+  assert.deepEqual(T.parseSize('1/2개'), { kind: 'ea', amount: 0.5, unit: '개' });
+  assert.deepEqual(T.parseSize('1,000g'), { kind: 'g', amount: 1000 });
+});

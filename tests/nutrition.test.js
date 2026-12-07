@@ -244,3 +244,22 @@ test('메뉴의 양 읽기', () => {
   assert.equal(N.menuQuantity('반미'), 1);
   assert.equal(N.menuQuantity('김밥 30줄'), 10); // 너무 많으면 10까지
 });
+
+test('재료 찾기: 뒤에 붙은 중심 낱말을 먼저, 중간에 든 짧은 이름은 고르지 않아요', () => {
+  freshUser();
+  const name = (q) => (N.findFood(q) || {}).name || null;
+  assert.equal(name('김치만두'), '만두');
+  assert.equal(name('새우만두'), '만두');
+  assert.equal(name('마늘빵'), '빵');
+  assert.equal(name('오리지널치즈'), '치즈');
+  assert.equal(name('바나나우유'), '우유');
+  assert.equal(name('돈등심'), '돼지등심');
+  assert.equal(name('한돈 등심'), '돼지등심');
+  assert.equal(name('콜라겐'), null);
+  assert.equal(name('고추기름'), null);
+  assert.equal(name('햇양파1.5kg'), '양파');
+  assert.equal(name('양파볶음'), '양파');
+  assert.equal(name('두부 부침용'), '두부');
+  assert.equal(name('삼겹살구이'), '삼겹살');
+  assert.equal(name('무항생제 신선 닭가슴살 1kg'), '닭가슴살');
+});

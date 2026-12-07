@@ -13,8 +13,14 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (v) => {
-  const n = parseInt(String(v ?? '').replace(/[^\d]/g, ''), 10);
+  const m = String(v ?? '').replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+  const n = m ? Math.round(parseFloat(m[0])) : 0;
   return Number.isFinite(n) ? n : 0;
+};
+// 소수까지 읽는 숫자 칸(영양 g, 몸무게, km 등): '1,200' → 1200, 빈칸·글자는 NaN
+const dec = (v) => {
+  const m = String(v ?? '').replace(/,/g, '').match(/\d+(?:\.\d+)?|\.\d+/);
+  return m ? parseFloat(m[0]) : NaN;
 };
 const fmt = (n) => (Number(n) ? Math.round(Number(n)).toLocaleString('ko-KR') : '');
 const won = T.won;
@@ -124,7 +130,7 @@ document.addEventListener('click', (e) => {
 });
 
 // 지운 기록을 그대로 되살립니다. 고친 시각이 새로 찍혀서 다른 기기에도 되살아나요.
-function removeWithUndo(kind, id, msg, after) {
+function removeWithUndo(kind, id, msg, after, onUndo) {
   const orig = S.getData()[kind].find((r) => r.id === id && !r.deleted);
   if (!orig) return;
   const copy = structuredClone(orig);
@@ -139,6 +145,7 @@ function removeWithUndo(kind, id, msg, after) {
       if (S.activeId() !== pid) return toast('다른 사용자로 바뀌어서 되돌릴 수 없어요');
       if (photo) S.releasePhoto(photo, false, pid);
       S.upsert(kind, copy);
+      if (onUndo) onUndo();
       if (kind === 'meals' && copy.batchId) settleBatch(copy.batchId);
       toast('되돌렸어요');
     },
@@ -521,10 +528,14 @@ function healthCard(d, dayWord, isToday) {
     notes.push(left >= 0 ? `${isToday ? '' : '그날 '}목표까지 약 <b class="num">${fmt(left)}kcal</b> 남았어요` : `목표보다 약 <b class="num warn">${fmt(-left)}kcal</b> 더 먹었어요`);
   }
   const gaps = isToday && t && x.known ? N.macroGaps(n, t).slice(0, 2) : [];
-  if (t && x.known && n.p < t.p * 0.8 && !gaps.some((g) => g.k === 'p')) notes.push(`단백질이 <b class="num">${fmt(t.p - n.p)}g</b> 부족해요`);
+  // 비율은 맞아도 양이 모자라면(단백질) 채울 음식을 같이 권해요
+  if (isToday && t && x.known && n.p < t.p * 0.8 && !gaps.some((g) => g.k === 'p')) {
+    gaps.unshift({ k: 'p', label: '단백질', have: (N.energyShare(n) || { p: 0 }).p, want: t.ratio[1] / 100, short: 0, need: Math.round(t.p - n.p), byAmount: true });
+    gaps.splice(2);
+  } else if (!isToday && t && x.known && n.p < t.p * 0.8) notes.push(`단백질이 <b class="num">${fmt(t.p - n.p)}g</b> 부족해요`);
   if (!x.count && !x.burn) notes.push('끼니를 기록하면 칼로리와 탄단지가 자동으로 계산돼요');
   if (x.missing) notes.push(`영양 정보가 없는 끼니 ${x.missing}개는 빠져 있어요`);
-  if (!t) notes.push(`<a href="#settings/body">설정에서 목표를 정하면 비교해 드려요 ›</a>`);
+  if (!t) notes.push(`<a href="#settings/body">설정에서 목표를 정하면 비교하고, 모자란 영양소를 채울 음식도 추천해 드려요 ›</a>`);
   const pct = t ? Math.min(100, (n.kcal / t.kcal) * 100) : 0;
 
   // 리포트처럼 이번 주·이번 달 평균과 운동도 함께
@@ -570,7 +581,11 @@ function gapBox(gaps) {
       const foods = N.gapFoods(g, { lots, batches });
       const ideas = foods.length && foods[0].src === 'idea';
       return `<div class="gap">
-        <p class="gap-h"><b>${g.label}</b> 비율이 목표보다 낮아요 <small class="muted">지금 ${Math.round(g.have * 100)}% · 목표 ${Math.round(g.want * 100)}% · 약 ${fmt(g.need)}g 더</small></p>
+        ${
+          g.byAmount
+            ? `<p class="gap-h"><b>${g.label}</b>이 약 <b class="num">${fmt(g.need)}g</b> 부족해요</p>`
+            : `<p class="gap-h"><b>${g.label}</b> 비율이 목표보다 낮아요 <small class="muted">지금 ${Math.round(g.have * 100)}% · 목표 ${Math.round(g.want * 100)}% · 약 ${fmt(g.need)}g 더</small></p>`
+        }
         ${ideas ? `<p class="hint">냉장고에 ${g.label}을(를) 채울 재료가 없어요. 이런 걸 더해 보세요.</p>` : ''}
         ${
           foods.length
@@ -1951,8 +1966,10 @@ function csv(rows) {
       .map((r) =>
         r
           .map((v) => {
-            const s = String(v ?? '');
-            return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+            let s = String(v ?? '');
+            // =, +, -, @로 시작하는 글자는 엑셀이 수식으로 실행할 수 있어서 앞에 '를 붙여요 (숫자는 그대로)
+            if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+            return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
           })
           .join(','),
       )
@@ -2410,6 +2427,7 @@ async function saveMeal() {
   const form = F;
   const d = form.d;
   if (!d.date) return toast('날짜를 골라 주세요');
+  if (d.date > T.today()) return toast('오늘 이후 날짜는 기록할 수 없어요');
   form.saving = true;
   const bt = d.batchId ? S.getBatch(d.batchId) : null;
   if (bt) {
@@ -2611,6 +2629,7 @@ function saveBatch() {
   d.menu = (d.menu || '').trim();
   if (!d.menu) return toast('메뉴를 적어 주세요');
   if (!d.date) return toast('날짜를 골라 주세요');
+  if (d.date > T.today()) return toast('오늘 이후 날짜는 기록할 수 없어요');
   d.ingredients = d.ingredients.filter((it) => (it.name || '').trim() || Number(it.price));
   if (d.ingredients.length) d.cost = ingCost(d.ingredients);
   d.cost = Number(d.cost) || 0;
@@ -2735,10 +2754,11 @@ function refreshWorkout() {
 function saveWorkout() {
   const d = F.d;
   if (!d.date) return toast('날짜를 골라 주세요');
+  if (d.date > T.today()) return toast('오늘 이후 날짜는 기록할 수 없어요');
   d.min = num(d.min);
   if (!d.min) return toast('운동 시간을 적어 주세요');
   d.level = Number(d.level) || 2;
-  d.km = N.hasDistance(d.kind) ? parseFloat(d.km) || '' : '';
+  d.km = N.hasDistance(d.kind) ? dec(d.km) || '' : '';
   if (d.kind !== '기타') d.name = '';
   d.name = (d.name || '').trim();
   d.memo = (d.memo || '').trim();
@@ -2765,7 +2785,8 @@ function openPurchase(id, preset = {}, fromTodo = null) {
     d: rec ? structuredClone(rec) : { date: defDate, category: 'grocery', store: '', title: '', items: [], amount: 0, memo: '', ...preset },
   };
   F.d.items = Array.isArray(F.d.items) ? F.d.items : [];
-  F.amountTouched = !!rec && F.d.items.length > 0 && Number(rec.amount) !== T.sum(F.d.items, (i) => i.price);
+  F.amountTouched =
+    !!rec && (F.d.items.length > 0 ? Number(rec.amount) !== T.sum(F.d.items, (i) => i.price) : Number(rec.amount) > 0);
   const d = F.d;
   const stores = T.recentValues(S.purchases(), 'store');
   const storeChips = [...STORE_PRESETS, ...stores.filter((v) => !STORE_PRESETS.includes(v)).slice(0, 3)];
@@ -2869,6 +2890,7 @@ function openStock(id) {
 function saveStock() {
   const d = F.d;
   if (!d.date) return toast('날짜를 골라 주세요');
+  if (d.date > T.today()) return toast('오늘 이후 날짜는 기록할 수 없어요');
   d.items = d.items.filter((i) => (i.name || '').trim());
   if (!d.items.length) return toast('재료 이름을 적어 주세요');
   Object.assign(d, { category: 'grocery', stock: true, amount: 0, store: '', title: '원래 있던 재료' });
@@ -2895,6 +2917,7 @@ function refreshPurchase() {
 function savePurchase() {
   const d = F.d;
   if (!d.date) return toast('날짜를 골라 주세요');
+  if (d.date > T.today()) return toast('오늘 이후 날짜는 기록할 수 없어요');
   d.items = d.items.filter((i) => (i.name || '').trim() || Number(i.price));
   d.amount = Number(d.amount) || 0;
   if (!d.amount) return toast('결제 금액을 입력해 주세요');
@@ -2966,8 +2989,15 @@ sheet.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Enter' && e.target.id === 'pf-new' && !e.isComposing) {
     e.preventDefault();
-    $('[data-action="add-profile"]', sheet).click();
+    return $('[data-action="add-profile"]', sheet).click();
   }
+  // 입력칸에서 Enter(키보드 '완료')를 눌러도 기록이 저장되지 않게 해요. 저장은 '저장하기' 버튼으로만.
+  const el = e.target;
+  if (e.key !== 'Enter' || e.isComposing || el.tagName !== 'INPUT' || ['checkbox', 'radio', 'button', 'submit', 'file'].includes(el.type)) return;
+  e.preventDefault();
+  const first = el.id === 'dish-search' ? $('#dish-results .pick', sheet) : el.id === 'ing-search' ? $('#pick-list .pick', sheet) : null;
+  if (first) first.click();
+  else el.blur();
 });
 
 // ---------- 이벤트 ----------
@@ -3000,7 +3030,9 @@ sheet.addEventListener('input', (e) => {
     const row = el.closest('.ing');
     if (el.dataset.ing === 'name') {
       it.name = el.value;
-      const hit = T.purchasedItems().find((x) => x.name === el.value.trim());
+      // 목록(datalist)에서 고르면 inputType이 없거나 'insertReplacementText'예요. 한 글자씩 칠 때는 채우지 않아요.
+      const picked = !e.inputType || e.inputType === 'insertReplacementText';
+      const hit = picked && T.purchasedItems().find((x) => x.name === el.value.trim());
       if (hit && !Number(it.price)) {
         // 목록에서 고른 이름이면 가격·용량을 채우고 줄을 다시 그려요
         Object.assign(it, { price: hit.price, size: hit.size });
@@ -3011,7 +3043,7 @@ sheet.addEventListener('input', (e) => {
       }
     } else if (el.dataset.ing === 'price') it.price = num(el.value);
     else if (el.dataset.ing === 'used') {
-      it.used = parseFloat(el.value) || '';
+      it.used = dec(el.value) || '';
       if (it.used) it.portion = 1; // 숫자로 적으면 예전 비율(1/2 등)은 쓰지 않아요
     } else if (el.dataset.ing === 'size') it.size = el.value.trim();
     else it.portion = Number(el.value);
@@ -3025,18 +3057,18 @@ sheet.addEventListener('input', (e) => {
   if (el.id === 'dish-search') return renderDishResults();
   if (el.dataset.nm) {
     const m = { ...(F.d.nutrManual || {}) };
-    m[el.dataset.nm] = el.value === '' ? '' : parseFloat(el.value) || 0;
+    m[el.dataset.nm] = el.value === '' ? '' : dec(el.value) || 0;
     F.d.nutrManual = m;
     return renderNutr();
   }
   if (el.dataset.bm) {
     const m = { ...(F.d.nutrManual || {}) };
-    m[el.dataset.bm] = el.value === '' ? '' : parseFloat(el.value) || 0;
+    m[el.dataset.bm] = el.value === '' ? '' : dec(el.value) || 0;
     F.d.nutrManual = m;
     return refreshBatch();
   }
   if (el.dataset.fn) {
-    F.foodNew[el.dataset.fn] = el.value === '' ? '' : parseFloat(el.value) || 0;
+    F.foodNew[el.dataset.fn] = el.value === '' ? '' : dec(el.value) || 0;
     return;
   }
   if (el.dataset.item) {
@@ -3215,6 +3247,17 @@ sheet.addEventListener('paste', (e) => {
 
 sheet.addEventListener('change', async (e) => {
   const el = e.target;
+  // 재료 이름을 다 적고 나가면, 산 적 있는 품목과 이름이 같을 때 가격·용량을 채워요
+  if (el.dataset.ing === 'name' && F && el.closest('.ing')) {
+    const it = F.d.ingredients[Number(el.closest('.ing').dataset.i)];
+    const hit = it && T.purchasedItems().find((x) => x.name === el.value.trim());
+    if (hit && !Number(it.price)) {
+      Object.assign(it, { price: hit.price, size: hit.size });
+      renderIngList();
+      refreshForm();
+    }
+    return;
+  }
   if (el.dataset.lotExp !== undefined) {
     setLotField(el.dataset.pid, el.dataset.i, { exp: el.value });
     return toast('유통기한을 적었어요');
@@ -3235,9 +3278,10 @@ sheet.addEventListener('change', async (e) => {
     return;
   }
   if (el.dataset.f === 'photo' && el.files && el.files[0]) {
+    const form = F;
     try {
       const blob = await S.resizeImage(el.files[0]);
-      if (!F) return;
+      if (!F || F !== form) return;
       if (F.photoURL) URL.revokeObjectURL(F.photoURL);
       F.photoURL = null;
       F.photoBlob = blob;
@@ -3255,6 +3299,7 @@ sheet.addEventListener('change', async (e) => {
 document.addEventListener('click', async (e) => {
   const groupBtn = e.target.closest('[data-group]');
   if (groupBtn && F && sheet.contains(groupBtn)) {
+    if (F.kind === 'meal' && groupBtn.dataset.group === 'type' && (F.d.type === 'home') !== (groupBtn.dataset.val === 'home')) F.d.cost = 0;
     F.d[groupBtn.dataset.group] = groupBtn.dataset.val;
     refreshForm();
     if (F.kind === 'meal' && groupBtn.dataset.group === 'type') applyAutoDishes();
@@ -3756,6 +3801,13 @@ document.addEventListener('click', async (e) => {
       });
       if (F.d.type !== 'home') F.d.cost = Number(t.cost) || 0;
       F.d.dishes = (t.dishes || []).map(({ auto, ...x }) => ({ ...x }));
+      delete F.d.batchId; // 메뉴를 불러오면 대량 조리 한 끼가 아니라 그 메뉴 재료로 계산해요
+      if (t.nutrManual && Number(t.nutrManual.kcal)) F.d.nutrManual = { ...t.nutrManual };
+      else delete F.d.nutrManual;
+      const nm = F.d.nutrManual;
+      $$('[data-nm]', sheet).forEach((i) => (i.value = nm && nm[i.dataset.nm] !== undefined && nm[i.dataset.nm] !== '' ? String(nm[i.dataset.nm]) : ''));
+      const det = $('#nutr-box details.nutr-manual', sheet) || $('details.nutr-manual', sheet);
+      if (det && nm) det.open = true;
       F.tplUsed = true;
       clearTimeout(F.autoTimer);
       $('#f-menu', sheet).value = t.menu;
@@ -3780,6 +3832,27 @@ document.addEventListener('click', async (e) => {
       const { kind, d } = F;
       const list = { meal: 'meals', batch: 'batches', workout: 'workouts', todo: 'todos' }[kind] || 'purchases';
       const batchId = kind === 'meal' ? (S.getMeal(d.id) || {}).batchId : null;
+      if (kind === 'batch') {
+        // 이 음식을 먹은 끼니가 있으면 알려 주고, 그 끼니는 원가·영양을 그대로 둔 채 연결만 풀어요
+        const linked = S.meals().filter((m) => m.batchId === d.id);
+        if (linked.length && !confirm(`이 음식을 먹은 끼니가 ${linked.length}개 있어요. 삭제해도 그 끼니의 원가와 영양은 그대로 남아요. 삭제할까요?`)) return;
+        const before = linked.map((m) => structuredClone(m));
+        closeSheet();
+        return removeWithUndo(
+          'batches',
+          d.id,
+          '삭제했어요',
+          () =>
+            linked.forEach(({ batchId: _b, ...m }) => {
+              const keep = m.nutr && !(m.nutrManual && Number(m.nutrManual.kcal)) ? { nutrManual: { ...m.nutr }, nutrSrc: 'manual' } : {};
+              S.upsert('meals', { ...m, ...keep });
+            }),
+          () => {
+            before.forEach((m) => S.upsert('meals', m));
+            settleBatch(d.id);
+          },
+        );
+      }
       closeSheet();
       return removeWithUndo(list, d.id, '삭제했어요', () => batchId && settleBatch(batchId));
     }
@@ -3910,7 +3983,7 @@ view.addEventListener('change', async (e) => {
   }
   if (el.dataset.body) {
     const k = el.dataset.body;
-    const v = k === 'activity' ? Number(el.value) : parseFloat(el.value) || '';
+    const v = k === 'activity' ? Number(el.value) : dec(el.value) || '';
     S.setPref('body', { ...N.body(), [k]: v }, 'silent');
     return updateBodyHints();
   }
@@ -4124,12 +4197,28 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
 });
 
+let lastToday = T.today();
+function checkNewDay() {
+  const t = T.today();
+  if (t === lastToday) return false;
+  if (state.date === lastToday) state.date = t;
+  if (state.month === lastToday.slice(0, 7)) state.month = t.slice(0, 7);
+  if (state.week === T.weekStart(lastToday)) state.week = T.weekStart(t);
+  lastToday = t;
+  if (state.date > t) state.date = t;
+  return true;
+}
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     if (state.date > T.today()) state.date = T.today();
+    if (checkNewDay() && !sheet.open) render();
     Sync.sync().catch(() => {});
   }
 });
+// 화면을 켜 둔 채 자정을 넘겨도 맞춰요 (입력 중이면 다시 그리지 않고 날짜만 바꿔 둬요)
+setInterval(() => {
+  if (document.visibilityState === 'visible' && checkNewDay() && !sheet.open) render();
+}, 60000);
 
 function applyDesign() {
   document.documentElement.dataset.design = DS.design();

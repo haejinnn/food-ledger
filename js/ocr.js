@@ -5,16 +5,19 @@
 import { INGREDIENTS, DISHES } from './foods.js';
 
 const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+// 받은 파일이 이 버전 그대로인지 브라우저가 확인해요 (중간에 바뀐 파일은 실행하지 않아요)
+const TESS_SRI = 'sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';
 
 let workerP = null;
 let progressCb = null;
 
-function loadScript(src) {
+function loadScript(src, integrity) {
   return new Promise((resolve, reject) => {
     if (window.Tesseract) return resolve();
     const s = document.createElement('script');
     s.src = src;
     s.crossOrigin = 'anonymous';
+    if (integrity) s.integrity = integrity;
     s.onload = resolve;
     s.onerror = () => reject(new Error('글자 인식 도구를 불러오지 못했어요. 인터넷 연결을 확인해 주세요'));
     document.head.appendChild(s);
@@ -24,7 +27,7 @@ function loadScript(src) {
 function getWorker() {
   if (!workerP) {
     workerP = (async () => {
-      await loadScript(TESS_URL);
+      await loadScript(TESS_URL, TESS_SRI);
       const w = await window.Tesseract.createWorker(['kor', 'eng'], 1, {
         logger: (m) => progressCb && progressCb(m),
       });

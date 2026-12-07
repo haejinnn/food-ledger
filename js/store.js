@@ -366,8 +366,38 @@ export function removeAll() {
 
 // reason 'silent': 저장은 하되 화면 전체를 다시 그리지 않음 (입력 중 포커스 유지)
 export function setPref(key, value, reason = 'local') {
-  data.prefs = { ...data.prefs, [key]: value, updatedAt: Date.now() };
+  const now = Date.now();
+  data.prefs = { ...data.prefs, [key]: value, _t: { ...prefStamps(data.prefs), [key]: now }, updatedAt: now };
   save(reason);
+}
+
+// 설정 항목마다 고친 시각. 예전 기록(항목별 시각이 없던 때)은 모든 항목을 전체 수정 시각으로 봐요.
+function prefStamps(p) {
+  if (p && p._t && typeof p._t === 'object') return { ...p._t };
+  const t = {};
+  for (const k of Object.keys(p || {})) if (k !== '_t' && k !== 'updatedAt') t[k] = Number(p.updatedAt) || 0;
+  return t;
+}
+
+/** 설정 합치기: 기기마다 다른 항목을 고쳤어도 서로 덮어쓰지 않게 항목별로 더 최근 것을 남겨요 */
+export function mergePrefs(local, remote) {
+  const lt = prefStamps(local);
+  const rt = prefStamps(remote);
+  const out = { ...local };
+  const t = { ...lt };
+  let changed = false;
+  for (const k of Object.keys(remote || {})) {
+    if (k === '_t' || k === 'updatedAt') continue;
+    if ((rt[k] || 0) > (lt[k] || 0)) {
+      out[k] = remote[k];
+      t[k] = rt[k];
+      changed = true;
+    }
+  }
+  if (!changed) return { prefs: local, changed: false };
+  out._t = t;
+  out.updatedAt = Math.max(Number(local.updatedAt) || 0, Number(remote.updatedAt) || 0);
+  return { prefs: out, changed: true };
 }
 
 // 다른 기기(또는 백업 파일)의 기록과 합치기: 같은 기록은 더 최근에 고친 쪽을 남깁니다.
@@ -429,8 +459,9 @@ function mergeCore(incoming, target = data) {
     const used = new Set(data.meals.filter((m) => !m.deleted && m.photo).map((m) => m.photo));
     dropped.filter((id) => !used.has(id)).forEach((id) => deletePhoto(id));
   }
-  if ((r.prefs.updatedAt || 0) > (data.prefs.updatedAt || 0)) {
-    data.prefs = r.prefs;
+  const mp = mergePrefs(data.prefs, r.prefs);
+  if (mp.changed) {
+    data.prefs = mp.prefs;
     changed = true;
   }
   return changed;

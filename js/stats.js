@@ -149,9 +149,10 @@ export function weekCard(ws) {
 
 // 용량·개수 글자(500g, 1.5kg, 1L×2, 6입, 10개)를 해석합니다.
 export function parseSize(size) {
-  const t = String(size || '').replace(/\s+/g, '').toLowerCase();
+  const t = String(size || '').replace(/\s+/g, '').replace(/,/g, '').toLowerCase();
   if (!t) return null;
-  const mul = t.match(/[x×*](\d+)(?:개|봉|팩)?$/);
+  // '355ml×24입', '500ml*6캔', '1.5L x 2병', '10개입x2'처럼 뒤에 붙은 묶음 수
+  const mul = t.match(/[x×*](\d+)[^\d]{0,3}$/);
   const k = mul ? Number(mul[1]) || 1 : 1;
   const body = mul ? t.slice(0, mul.index) : t;
   let m = body.match(/(\d+(?:\.\d+)?)(kg|g|ml|l)/);
@@ -162,8 +163,14 @@ export function parseSize(size) {
     if (m[2] === 'l') return { kind: 'ml', amount: v * 1000 * k };
     return { kind: 'ml', amount: v * k };
   }
-  m = body.match(/(\d+)(개입|입|개|구|매|봉|팩|알|마리|장|단|인분)/);
-  if (m) return { kind: 'ea', amount: Number(m[1]) * k, unit: ['개입', '입', '구', '알'].includes(m[2]) ? '개' : m[2] };
+  // 0.5개, 1/2개 같은 소수·분수도 읽어요
+  m = body.match(/(\d+(?:\.\d+)?(?:\/\d+)?)(개입|입|개|구|매|봉|팩|알|마리|장|단|인분|캔|병|묶음|컵|포|통|모|송이|줄|망)/);
+  if (m) {
+    const [a, b] = m[1].split('/');
+    const n = b ? Number(a) / Number(b) : Number(a);
+    if (!(n > 0)) return null;
+    return { kind: 'ea', amount: n * k, unit: ['개입', '입', '구', '알'].includes(m[2]) ? '개' : m[2] };
+  }
   return null;
 }
 

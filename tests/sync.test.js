@@ -160,3 +160,16 @@ test('동기화를 연결하지 않았으면 아무 요청도 보내지 않아�
   assert.equal(await Sync.sync(), false);
   assert.deepEqual(log, []);
 });
+
+test('올리는 중에 고친 기록도 끝난 뒤 이어서 올려요', async () => {
+  meal({ menu: '먼저' });
+  let late = null;
+  hooks.beforePut = async (path) => {
+    if (path !== 'data/ledger.json' || late) return;
+    late = meal({ menu: '올리는 중에 적은 것' });
+    Sync.sync(); // 이미 도는 중이면 끝난 뒤 한 번 더 돌아요
+  };
+  await Sync.sync();
+  const menus = readText('data/ledger.json').meals.filter((x) => !x.deleted).map((x) => x.menu).sort();
+  assert.deepEqual(menus, ['먼저', '올리는 중에 적은 것']);
+});
