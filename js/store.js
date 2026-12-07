@@ -185,6 +185,7 @@ function normalize(d) {
     workouts: Array.isArray(out.workouts) ? out.workouts : [],
     foods: Array.isArray(out.foods) ? out.foods : [],
     todos: Array.isArray(out.todos) ? out.todos : [],
+    requests: Array.isArray(out.requests) ? out.requests : [],
     prefs: {
       budget: 300000,
       handle: '',
@@ -323,6 +324,8 @@ export const getMeal = (id) => meals().find((m) => m.id === id);
 export const getPurchase = (id) => purchases().find((p) => p.id === id);
 export const todos = () => data.todos.filter((t) => !t.deleted);
 export const getTodo = (id) => todos().find((t) => t.id === id);
+// 앱에 바라는 점(추가·수정 요청)
+export const requests = () => data.requests.filter((r) => !r.deleted);
 
 // 준비할 일 종류
 // 종류마다 색과 아이콘이 달라요 (목록에서 한눈에 구분되게)
@@ -358,7 +361,7 @@ export function remove(kind, id) {
 
 export function removeAll() {
   const now = Date.now();
-  for (const kind of ['meals', 'purchases', 'batches', 'workouts', 'todos']) {
+  for (const kind of ['meals', 'purchases', 'batches', 'workouts', 'todos', 'requests']) {
     data[kind] = data[kind].map((r) => (r.deleted ? r : { id: r.id, createdAt: r.createdAt, deleted: true, updatedAt: now }));
   }
   save();
@@ -442,7 +445,7 @@ function mergeCore(incoming, target = data) {
   const r = normalize(incoming);
   let changed = false;
   const dropped = []; // 다른 기기에서 지웠거나 바꾼 끼니 사진 → 이 기기에서도 정리
-  for (const kind of ['meals', 'purchases', 'templates', 'batches', 'workouts', 'foods', 'todos']) {
+  for (const kind of ['meals', 'purchases', 'templates', 'batches', 'workouts', 'foods', 'todos', 'requests']) {
     const map = new Map(data[kind].map((x) => [x.id, x]));
     for (const rec of r[kind]) {
       if (!rec || !rec.id) continue;

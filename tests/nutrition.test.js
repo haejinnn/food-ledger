@@ -92,7 +92,7 @@ test('모자란 영양소: 목표 비율보다 5%p 넘게 낮은 것만, 많이 
   assert.deepEqual(N.macroGaps({ kcal: 900, c: 160, p: 20, f: 20 }, null), []);
 });
 
-test('채울 음식: 만들어 둔 음식·냉장고 재료에서 그 영양소가 풍부한 것만', () => {
+test('채울 음식: 냉장고(재료·만들어 둔 음식)에서 그 영양소가 풍부한 것 2개 + 다른 음식 1개', () => {
   freshUser();
   const gap = { k: 'p', want: 0.2, have: 0.09, need: 70 };
   const r = N.gapFoods(gap, {
@@ -110,10 +110,13 @@ test('채울 음식: 만들어 둔 음식·냉장고 재료에서 그 영양소�
   assert.deepEqual(r.map((x) => [x.src, x.name, x.amount]), [
     ['fridge', '닭가슴살', '80g'],
     ['fridge', '계란', '3개'],
-    ['batch', '제육볶음', '1끼'],
+    ['idea', '두부', '반 모'], // 냉장고에 있는 닭가슴살·계란은 다시 권하지 않아요
   ]);
   assert.equal(r[0].add, Math.round(23 * 0.8));
-  assert.equal(r[2].id, 'b1');
+  // 냉장고 재료가 없으면 만들어 둔 음식이 들어가요
+  const b = N.gapFoods(gap, { lots: [], batches: [{ id: 'b1', menu: '제육볶음', servings: 4, nutr: { kcal: 2400, c: 120, p: 140, f: 140 }, info: { left: 2, age: 1 } }] });
+  assert.deepEqual(b.map((x) => x.src), ['batch', 'idea', 'idea']);
+  assert.equal(b[0].id, 'b1');
 });
 
 test('냉장고에 알맞은 게 없으면 일반 음식을 권해요', () => {
@@ -262,4 +265,15 @@ test('재료 찾기: 뒤에 붙은 중심 낱말을 먼저, 중간에 든 짧은
   assert.equal(name('두부 부침용'), '두부');
   assert.equal(name('삼겹살구이'), '삼겹살');
   assert.equal(name('무항생제 신선 닭가슴살 1kg'), '닭가슴살');
+});
+
+test('잔여 칼로리: 먹은 열량 − (기초대사 × 활동량 + 운동)', () => {
+  freshUser();
+  const b = { weight: 60, height: 165, age: 30, sex: 'f', activity: 1.375 };
+  // 기초대사 10×60 + 6.25×165 − 5×30 − 161 = 1320.25
+  const r = N.energyBalance(1500, 200, b);
+  assert.equal(r.bmr, 1320);
+  assert.equal(r.spent, Math.round(1320.25 * 1.375) + 200);
+  assert.equal(r.rest, 1500 - r.spent);
+  assert.equal(N.energyBalance(1500, 0, {}), null);
 });

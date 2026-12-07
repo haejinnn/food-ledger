@@ -457,16 +457,24 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .check-row input { width: 18px; height: 18px; accent-color: var(--accent); }
 
 /* 모자란 영양소 채우기 */
-.gap-box { display: flex; flex-direction: column; gap: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
-.gap-h { margin: 0; font-size: var(--t-sm); line-height: 1.5; }
-.gap-h small { display: block; font-size: var(--t-xs); }
-.gap-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.gap-list li { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); }
-.gap-list .grow { flex: 1; min-width: 0; }
-.gap-list small { font-size: var(--t-xs); }
-.gap-list .src { flex: none; font-size: var(--t-xs); font-weight: 700; padding: 2px 7px; border-radius: var(--r-sm); background: var(--soft); color: var(--muted); }
-.gap-list .src.fridge { background: #EEF1DC; color: #5B6B1F; }
-.gap-list .src.batch { background: #FBE7F0; color: #9C2E62; }
+.gap-box { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.gap-ok { margin: 0; font-size: var(--t-xs); color: #22663F; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.gap-ok svg { flex: none; }
+.gap { display: flex; flex-direction: column; gap: 4px; }
+.gap-h { margin: 0; font-size: var(--t-sm); line-height: 1.4; }
+.gap-h small { font-size: var(--t-xs); margin-left: 4px; }
+.gap-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.gchip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--card, #fff); color: inherit; font: inherit; font-size: var(--t-xs); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.gchip { cursor: pointer; }
+.gchip i { font-style: normal; font-weight: 700; color: var(--muted); }
+.gchip small { color: var(--muted); }
+.gchip b { font-weight: 700; color: var(--accent, #2F6B4F); }
+.gchip.fridge i { color: #5B6B1F; }
+.gchip.batch i { color: #9C2E62; }
+.gchip.idea { border-style: dashed; }
+.kbal { margin: 0; font-size: var(--t-sm); line-height: 1.5; }
+.kbal small { display: block; font-size: var(--t-xs); }
+.kbal .good { color: #22663F; }
 
 /* 남은 재료: 보기 방식 · 거르기 · 정렬 */
 .pantry-h h2 small { font-size: var(--t-sm); font-weight: 500; }
@@ -811,3 +819,13 @@ li.todo.drag-src { opacity: .35; }
 
 /* 입력 창 자체에 둔 초점은 테두리를 그리지 않아요 (닫기 X의 동그라미 테두리 대신) */
 .sheet:focus, .sheet:focus-visible { outline: none; }
+/* 추가·수정 요청 */
+.req-sec { border-top: 1px dashed var(--line); padding-top: 12px; }
+.req-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.req-list li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--t-sm); line-height: 1.5; }
+.req-list li.done .req-body { color: var(--muted); text-decoration: line-through; }
+.req-body { flex: 1; min-width: 0; display: flex; flex-direction: column; white-space: pre-wrap; overflow-wrap: anywhere; }
+.req-body small { font-size: var(--t-xs); text-decoration: none; }
+.req-ck { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.req-ck .box { width: 18px; height: 18px; border: 1.5px solid var(--line); border-radius: 5px; display: grid; place-items: center; color: #fff; }
+.req-ck[aria-pressed='true'] .box { background: var(--accent, #2F6B4F); border-color: var(--accent, #2F6B4F); }

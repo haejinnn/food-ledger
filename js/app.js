@@ -31,6 +31,7 @@ const svg = (d, size = 22, sw = 1.8) =>
 const P = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   left: '<path d="M15 5l-7 7 7 7"/>',
+  inbox: '<path d="M4 5h16v11h-8l-5 4v-4H4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -242,7 +243,8 @@ const userBtn = () => {
   return `<button class="user-btn" data-action="profiles" aria-label="지금 사용자 ${esc(p.name)} · 사용자 바꾸기">${avatar(p)}</button>`;
 };
 // 오른쪽 위: 사용자(누르면 사용자 바꾸기·설정)와 찾기 두 개만
-const gearBtn = () => `${userBtn()}<a class="icon-btn" href="#search" aria-label="기록 찾기">${svg(P.search, 20)}</a>`;
+const gearBtn = () =>
+  `${userBtn()}<button type="button" class="icon-btn" data-action="open-requests" aria-label="추가·수정 요청" title="추가·수정 요청">${svg(P.inbox, 20)}</button><a class="icon-btn" href="#search" aria-label="기록 찾기">${svg(P.search, 20)}</a>`;
 
 const badge = (t) => `<span class="badge" style="background:${t.bg};color:${t.fg}">${t.label}</span>`;
 
@@ -527,7 +529,11 @@ function healthCard(d, dayWord, isToday) {
     const left = t.kcal + x.burn - n.kcal;
     notes.push(left >= 0 ? `${isToday ? '' : '그날 '}목표까지 약 <b class="num">${fmt(left)}kcal</b> 남았어요` : `목표보다 약 <b class="num warn">${fmt(-left)}kcal</b> 더 먹었어요`);
   }
-  const gaps = isToday && t && x.known ? N.macroGaps(n, t).slice(0, 2) : [];
+  const ratioGaps = t && x.known ? N.macroGaps(n, t) : [];
+  const share = t && x.known ? N.energyShare(n) : null;
+  // 비율이 목표에 맞으면 한 줄로 알려 줘요
+  const ratioOk = share && !ratioGaps.length ? { share, want: t.ratio } : null;
+  const gaps = isToday ? ratioGaps.slice(0, 2) : [];
   // 비율은 맞아도 양이 모자라면(단백질) 채울 음식을 같이 권해요
   if (isToday && t && x.known && n.p < t.p * 0.8 && !gaps.some((g) => g.k === 'p')) {
     gaps.unshift({ k: 'p', label: '단백질', have: (N.energyShare(n) || { p: 0 }).p, want: t.ratio[1] / 100, short: 0, need: Math.round(t.p - n.p), byAmount: true });
@@ -537,6 +543,13 @@ function healthCard(d, dayWord, isToday) {
   if (x.missing) notes.push(`영양 정보가 없는 끼니 ${x.missing}개는 빠져 있어요`);
   if (!t) notes.push(`<a href="#settings/body">설정에서 목표를 정하면 비교하고, 모자란 영양소를 채울 음식도 추천해 드려요 ›</a>`);
   const pct = t ? Math.min(100, (n.kcal / t.kcal) * 100) : 0;
+  // 잔여 칼로리: 먹은 열량 − (기초대사 + 생활 활동 + 운동)
+  const bal = x.count || x.burn ? N.energyBalance(n.kcal, x.burn) : null;
+  const balLine = bal
+    ? `<p class="kbal">잔여 칼로리 <b class="num ${bal.rest > 0 ? 'warn' : 'good'}">${bal.rest > 0 ? '+' : bal.rest < 0 ? '−' : ''}${fmt(Math.abs(bal.rest)) || 0}kcal</b>
+        <small class="muted">먹은 ${fmt(bal.eaten) || 0} − 쓴 ${fmt(bal.spent)} (기초대사 ${fmt(bal.bmr)} · 생활 ${fmt(bal.life)}${bal.burn ? ` · 운동 ${fmt(bal.burn)}` : ''})${isToday ? ' · 하루 기준' : ''}</small></p>`
+    : '';
+  if (!bal && (x.count || x.burn) && !N.burnBase()) notes.push(`<a href="#settings/body">몸무게·키·나이를 적으면 잔여 칼로리도 계산해요 ›</a>`);
 
   // 리포트처럼 이번 주·이번 달 평균과 운동도 함께
   const ws = T.weekStart(d);
@@ -557,8 +570,9 @@ function healthCard(d, dayWord, isToday) {
         t ? `<div class="meter"><i style="width:${Math.min(100, (n[k] / t[k]) * 100)}%;background:${col}"></i></div>` : ''
       }</div>`,
     ).join('')}</div>
+    ${balLine}
     ${notes.length ? `<p class="hint">${notes.join(' · ')}</p>` : ''}
-    ${gaps.length ? gapBox(gaps) : ''}
+    ${gaps.length || ratioOk ? gapBox(gaps, ratioOk) : ''}
     <div class="hstats">
       ${avgCell('이번 주 하루 평균', week.avg, week.days)}
       ${avgCell(`${T.monthLabel(month)} 하루 평균`, mn.avg, mn.days)}
@@ -571,38 +585,29 @@ function healthCard(d, dayWord, isToday) {
   </section>`;
 }
 
-// 목표 비율보다 모자란 영양소를 채울 음식: 냉장고·만들어 둔 음식 먼저, 없으면 일반 음식
-const SRC_LABEL = { batch: '만들어 둔 음식', fridge: '냉장고', idea: '추천' };
-function gapBox(gaps) {
-  const lots = T.pantry();
-  const batches = T.openBatches();
-  return `<div class="gap-box" aria-label="모자란 영양소 채우기">${gaps
+// 목표 비율보다 모자란 영양소를 채울 음식: 냉장고(재료·만들어 둔 음식) 2개 + 다른 음식 1개를 작은 칩으로
+const SRC_LABEL = { batch: '만든 음식', fridge: '냉장고', idea: '추천' };
+const sharePct = (v) => Math.round(v * 100);
+function gapBox(gaps, ok) {
+  const lots = gaps.length ? T.pantry() : [];
+  const batches = gaps.length ? T.openBatches() : [];
+  const okLine = ok
+    ? `<p class="gap-ok">${svg(P.check, 12, 3)}탄단지 비율이 목표에 맞아요 <small class="muted">탄 ${sharePct(ok.share.c)} : 단 ${sharePct(ok.share.p)} : 지 ${sharePct(ok.share.f)} · 목표 ${ok.want.join(':')}</small></p>`
+    : '';
+  const chip = (f, g) => {
+    const body = `<i>${SRC_LABEL[f.src]}</i>${esc(f.name)} ${esc(f.amount)} <small>+${f.add}g</small>`;
+    const title = `${f.name} ${f.amount} · ${g.label} +${f.add}g · ${fmt(f.kcal)}kcal`;
+    if (f.src === 'batch') return `<button type="button" class="gchip batch" data-action="eat-batch" data-id="${esc(f.id)}" title="${esc(title)}" aria-label="${esc(title)}, 한 끼 먹기">${body}</button>`;
+    if (f.src === 'idea') return `<button type="button" class="gchip idea" data-action="gap-shop" data-val="${esc(f.name)}" title="${esc(title)}" aria-label="${esc(title)}, 장보기에 추가">${body}<b aria-hidden="true">+장보기</b></button>`;
+    return `<span class="gchip fridge" title="${esc(title)}">${body}</span>`;
+  };
+  return `<div class="gap-box" aria-label="모자란 영양소 채우기">${okLine}${gaps
     .map((g) => {
       const foods = N.gapFoods(g, { lots, batches });
-      const ideas = foods.length && foods[0].src === 'idea';
-      return `<div class="gap">
-        ${
-          g.byAmount
-            ? `<p class="gap-h"><b>${g.label}</b>이 약 <b class="num">${fmt(g.need)}g</b> 부족해요</p>`
-            : `<p class="gap-h"><b>${g.label}</b> 비율이 목표보다 낮아요 <small class="muted">지금 ${Math.round(g.have * 100)}% · 목표 ${Math.round(g.want * 100)}% · 약 ${fmt(g.need)}g 더</small></p>`
-        }
-        ${ideas ? `<p class="hint">냉장고에 ${g.label}을(를) 채울 재료가 없어요. 이런 걸 더해 보세요.</p>` : ''}
-        ${
-          foods.length
-            ? `<ul class="gap-list">${foods
-                .map(
-                  (f) => `<li><span class="src ${f.src}">${SRC_LABEL[f.src]}</span><span class="grow"><b>${esc(f.name)}</b> ${esc(f.amount)} <small class="muted">${g.label} +${f.add}g · ${fmt(f.kcal)}kcal</small></span>${
-                    f.src === 'batch'
-                      ? `<button class="link-btn tiny" data-action="eat-batch" data-id="${esc(f.id)}">한 끼 먹기</button>`
-                      : f.src === 'idea'
-                        ? `<button class="link-btn tiny" data-action="gap-shop" data-val="${esc(f.name)}">장보기에 추가</button>`
-                        : ''
-                  }</li>`,
-                )
-                .join('')}</ul>`
-            : ''
-        }
-      </div>`;
+      const head = g.byAmount ? `약 ${fmt(g.need)}g 더` : `비율 ${sharePct(g.have)}% · 목표 ${sharePct(g.want)}%`;
+      return `<div class="gap"><p class="gap-h"><b>${g.label}</b> 부족 <small class="muted">${head}</small></p>${
+        foods.length ? `<div class="gap-chips">${foods.map((f) => chip(f, g)).join('')}</div>` : ''
+      }</div>`;
     })
     .join('')}</div>`;
 }
@@ -2023,6 +2028,59 @@ const sheetHead = (title, date) => `
     <input id="f-date" type="date" class="input date" data-f="date" value="${esc(date)}" max="${T.today()}" required>
   </div>`;
 
+// ---------- 추가·수정 요청 ----------
+const REQ_TYPES = [
+  ['add', '추가해 주세요'],
+  ['fix', '고쳐 주세요'],
+];
+const reqLabel = (k) => (REQ_TYPES.find((x) => x[0] === k) || REQ_TYPES[0])[1];
+function requestList() {
+  const list = [...S.requests()].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+  if (!list.length) return '<p class="hint">아직 적은 요청이 없어요.</p>';
+  return `<ul class="req-list">${list
+    .map(
+      (r) => `<li class="${r.done ? 'done' : ''}">
+        <button type="button" class="req-ck plain" data-action="req-done" data-id="${esc(r.id)}" aria-pressed="${!!r.done}" aria-label="${r.done ? '반영됨, 다시 열기' : '반영됨으로 표시'}"><span class="box" aria-hidden="true">${r.done ? svg(P.check, 12, 3) : ''}</span></button>
+        <span class="req-body"><small class="muted">${reqLabel(r.type)} · ${T.shortDay(r.date || T.today())}${r.done ? ' · 반영됨' : ''}</small>${esc(r.text)}</span>
+        <button type="button" class="icon-btn plain sm" data-action="req-del" data-id="${esc(r.id)}" aria-label="요청 지우기">${svg(P.close, 14)}</button>
+      </li>`,
+    )
+    .join('')}</ul>`;
+}
+function openRequests() {
+  F = { kind: 'request', isNew: true, d: { type: 'add', text: '' } };
+  openSheet(`
+  <form class="sheet-form" data-form="request" novalidate>
+    <div class="sheet-h">
+      <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
+      <h2>추가·수정 요청</h2><span></span>
+    </div>
+    <p class="hint">앱에 더하고 싶은 기능이나 고칠 점을 적어 두세요. 이 사용자 기록과 함께 저장되고, 동기화하면 비공개 저장소에도 남아요.</p>
+    <div class="seg cols2">${REQ_TYPES.map(([k, l]) => `<button type="button" class="chip" data-group="type" data-val="${k}">${l}</button>`).join('')}</div>
+    <div class="field"><label for="r-text">내용</label>
+      <textarea id="r-text" class="input" data-f="text" rows="4" maxlength="1000" placeholder="예) 홈에서 물 마신 양도 기록하고 싶어요"></textarea>
+    </div>
+    <button type="submit" class="btn block">접수하기</button>
+    <section class="sec req-sec">
+      <div class="row"><h3>접수한 요청</h3><button type="button" class="link-btn tiny" data-action="req-copy">아직 안 된 것 복사</button></div>
+      <div id="req-list">${requestList()}</div>
+    </section>
+  </form>`);
+  refreshRequest();
+}
+function refreshRequest() {
+  $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(F.d[b.dataset.group] === b.dataset.val)));
+}
+function saveRequest() {
+  const text = (F.d.text || '').trim();
+  if (!text) return toast('내용을 적어 주세요');
+  S.upsert('requests', { type: F.d.type || 'add', text, date: T.today(), done: false });
+  F.d.text = '';
+  $('#r-text', sheet).value = '';
+  $('#req-list', sheet).innerHTML = requestList();
+  toast('접수했어요');
+}
+
 function openMeal(id) {
   const rec = id ? S.getMeal(id) : null;
   if (id && !rec) return toast('기록을 찾을 수 없어요');
@@ -3008,6 +3066,7 @@ sheet.addEventListener('submit', (e) => {
   else if (F.kind === 'batch') saveBatch();
   else if (F.kind === 'workout') saveWorkout();
   else if (F.kind === 'todo') saveTodo();
+  else if (F.kind === 'request') saveRequest();
   else if (F.kind === 'stock') saveStock();
   else savePurchase();
 });
@@ -3015,6 +3074,7 @@ sheet.addEventListener('submit', (e) => {
 function refreshForm() {
   if (!F) return;
   if (F.kind === 'meal') refreshMeal();
+  else if (F.kind === 'request') refreshRequest();
   else if (F.kind === 'batch') refreshBatch();
   else if (F.kind === 'workout') refreshWorkout();
   else if (F.kind === 'todo') refreshTodo();
@@ -3657,6 +3717,33 @@ document.addEventListener('click', async (e) => {
     case 'todo-date':
       F.d.date = todoDate(btn.dataset.val);
       return refreshTodo();
+    case 'open-requests':
+      return openRequests();
+    case 'req-done': {
+      const r = S.requests().find((x) => x.id === btn.dataset.id);
+      if (!r) return;
+      S.upsert('requests', { ...r, done: !r.done });
+      if (sheet.open && F && F.kind === 'request') $('#req-list', sheet).innerHTML = requestList();
+      return;
+    }
+    case 'req-del': {
+      const r = S.requests().find((x) => x.id === btn.dataset.id);
+      if (!r) return;
+      removeWithUndo('requests', r.id, '요청을 지웠어요');
+      if (sheet.open && F && F.kind === 'request') $('#req-list', sheet).innerHTML = requestList();
+      return;
+    }
+    case 'req-copy': {
+      const open = S.requests().filter((x) => !x.done);
+      if (!open.length) return toast('아직 안 된 요청이 없어요');
+      const text = open.map((x, i) => `${i + 1}. [${reqLabel(x.type)}] ${x.text}`).join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        return toast(`요청 ${open.length}개를 복사했어요. Claude에게 붙여 넣어 주세요`);
+      } catch {
+        return toast('복사하지 못했어요. 길게 눌러 직접 복사해 주세요');
+      }
+    }
     case 'gap-shop': {
       const r = PL.addToShop(btn.dataset.val, T.today());
       if (r.dup) return toast(`${btn.dataset.val}은(는) 이미 ${dayTitle(r.todo)}에 있어요`);

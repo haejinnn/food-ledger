@@ -389,15 +389,36 @@ export const GOAL_MODES = [
 export const body = () => prefs().body || {};
 export const targetPref = () => prefs().target || {};
 
-/** 몸무게·키·나이로 하루 권장 열량을 추정합니다 (Mifflin-St Jeor × 활동량) */
-export function suggestKcal(b = body(), mode = targetPref().mode) {
+/**
+ * 가만히 있어도 쓰는 열량: 기초대사량(Mifflin-St Jeor)과, 평소 활동량을 곱한 하루 소모량.
+ * 몸무게·키·나이가 없으면 null
+ */
+export function burnBase(b = body()) {
   const w = Number(b.weight);
   const h = Number(b.height);
   const a = Number(b.age);
-  if (!w || !h || !a) return 0;
+  if (!w || !h || !a) return null;
   const bmr = 10 * w + 6.25 * h - 5 * a + (b.sex === 'm' ? 5 : b.sex === 'f' ? -161 : -78);
+  return { bmr: Math.round(bmr), day: Math.round(bmr * (Number(b.activity) || 1.375)) };
+}
+
+/** 몸무게·키·나이로 하루 권장 열량을 추정합니다 (Mifflin-St Jeor × 활동량) */
+export function suggestKcal(b = body(), mode = targetPref().mode) {
+  const base = burnBase(b);
+  if (!base) return 0;
   const add = (GOAL_MODES.find((x) => x[0] === mode) || GOAL_MODES[0])[2];
-  return Math.round((bmr * (Number(b.activity) || 1.375) + add) / 50) * 50;
+  return Math.round((base.bmr * (Number(b.activity) || 1.375) + add) / 50) * 50;
+}
+
+/**
+ * 잔여 칼로리 = 먹은 열량 − (기초대사량 × 평소 활동량 + 기록한 운동).
+ * 양수면 남은(쌓이는) 열량, 음수면 모자란 열량. 몸 정보가 없으면 null
+ */
+export function energyBalance(eaten, burn = 0, b = body()) {
+  const base = burnBase(b);
+  if (!base) return null;
+  const spent = base.day + (Number(burn) || 0);
+  return { eaten: Math.round(Number(eaten) || 0), bmr: base.bmr, life: base.day - base.bmr, burn: Math.round(Number(burn) || 0), spent, rest: Math.round((Number(eaten) || 0) - spent) };
 }
 
 /** 하루 목표 (열량과 탄단지 g). 정하지 않았으면 null */
@@ -465,11 +486,12 @@ function portionFor(food, k, need, left, kind) {
 }
 
 /**
- * 모자란 영양소를 채울 음식: 만들어 둔 음식과 냉장고 재료를 먼저 보고, 알맞은 게 없으면 일반 음식을 권해요.
+ * 모자란 영양소를 채울 음식: 냉장고(재료·만들어 둔 음식)에서 2개, 그 밖의 음식에서 1개를 권해요.
+ * 냉장고에 알맞은 게 모자라면 그만큼 일반 음식으로 채워요.
  * 그 영양소 비율이 지금 먹은 것보다 확실히 높은 것만 골라요.
  * @returns {Array<{name, src: 'batch'|'fridge'|'idea', amount, add, kcal, id?}>}
  */
-export function gapFoods(gap, { lots = [], batches = [] } = {}, limit = 3) {
+export function gapFoods(gap, { lots = [], batches = [] } = {}, limit = 3, fromFridge = 2) {
   const k = gap.k;
   const rich = (n) => (energyShare(n) || {})[k] || 0;
   const good = (n) => rich(n) >= Math.max(gap.want, gap.have + 0.1);
@@ -495,15 +517,17 @@ export function gapFoods(gap, { lots = [], batches = [] } = {}, limit = 3) {
   }
   // 그 영양소가 풍부한 순, 같으면 오래된 것부터
   out.sort((a, b) => b.score - a.score || b.age - a.age);
-  if (out.length) return out.slice(0, limit).map(({ score, age, ...x }) => x);
-  const ideas = [];
+  const picked = out.slice(0, Math.min(fromFridge, limit)).map(({ score, age, ...x }) => x);
+  // 냉장고에 있는 것과 같은 재료는 '다른 음식'으로 또 권하지 않아요
+  const have = new Set(picked.map((x) => (x.src === 'fridge' ? (findFood(x.name) || {}).name : x.name)));
   for (const [name, grams, text] of IDEAS[k]) {
+    if (picked.length >= limit) break;
     const food = matchIn(INGREDIENTS, norm(name));
-    if (!food || !good(food)) continue;
+    if (!food || !good(food) || have.has(food.name)) continue;
     const m = grams / 100;
-    ideas.push({ name, src: 'idea', amount: text || `${grams}g`, add: Math.round(food[k] * m), kcal: Math.round(food.kcal * m) });
+    picked.push({ name, src: 'idea', amount: text || `${grams}g`, add: Math.round(food[k] * m), kcal: Math.round(food.kcal * m) });
   }
-  return ideas.slice(0, limit);
+  return picked;
 }
 
 // ---- 운동 ----
