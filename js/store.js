@@ -287,11 +287,12 @@ export const todos = () => data.todos.filter((t) => !t.deleted);
 export const getTodo = (id) => todos().find((t) => t.id === id);
 
 // 준비할 일 종류
+// 종류마다 색과 아이콘이 달라요 (목록에서 한눈에 구분되게)
 export const TODO_KINDS = {
-  prep: { label: '밀프랩', hint: '여러 끼를 한 번에 만들어 두기' },
-  ready: { label: '손질·준비', hint: '채소 손질, 해동, 도시락 싸기' },
-  shop: { label: '장보기', hint: '사러 갈 것' },
-  etc: { label: '기타', hint: '' },
+  prep: { label: '밀프랩', hint: '여러 끼를 한 번에 만들어 두기', bg: '#FBE9DC', fg: '#9A4510', icon: 'pot' },
+  ready: { label: '손질·준비', hint: '채소 손질, 해동, 도시락 싸기', bg: '#E4F1E8', fg: '#22663F', icon: 'knife' },
+  shop: { label: '장보기', hint: '사러 갈 것', bg: '#E2EAF6', fg: '#2B5FA8', icon: 'cart' },
+  etc: { label: '기타', hint: '', bg: '#EFECE5', fg: '#4A4740', icon: 'checklist' },
 };
 
 export function upsert(kind, rec) {

@@ -85,3 +85,21 @@ export function todoIdeas(kind = 'prep', { lots = pantry(), batches = openBatche
 }
 
 export const kindLabel = (k) => (TODO_KINDS[k] || TODO_KINDS.etc).label;
+
+/** 저장해 둔 순서(키 목록)를 기본 목록에 적용합니다. 모르는 키는 빼고, 새로 생긴 키는 기본 순서대로 뒤에 붙여요 */
+export function applyOrder(defaults, saved) {
+  const valid = new Set(defaults);
+  const head = (Array.isArray(saved) ? saved : []).filter((k, i, a) => valid.has(k) && a.indexOf(k) === i);
+  return [...head, ...defaults.filter((k) => !head.includes(k))];
+}
+
+/** 목록에서 key를 n칸 옮긴 새 목록 (끝을 넘지 않아요) */
+export function moveKey(list, key, n) {
+  const i = list.indexOf(key);
+  const j = Math.max(0, Math.min(list.length - 1, i + n));
+  if (i < 0 || i === j) return [...list];
+  const out = [...list];
+  out.splice(i, 1);
+  out.splice(j, 0, key);
+  return out;
+}

@@ -131,3 +131,61 @@ test('권하는 양은 한 번에 300kcal 안쪽, 개수는 3개까지', () => {
   const e = N.gapFoods({ k: 'p', want: 0.2, have: 0.05, need: 200 }, { lots: [{ name: '계란', kind: 'ea', left: 30, amount: 30, age: 1 }] });
   assert.equal(e[0].amount, '3개');
 });
+
+test('만들어 둔 음식 한 끼에 곁들인 재료와 고른 음식도 더해요', () => {
+  freshUser();
+  const b = S.upsert('batches', { date: '2026-12-01', menu: '카레', servings: 4, nutr: { kcal: 2000, c: 200, p: 80, f: 60 } });
+  const r = N.mealNutr({ batchId: b.id, type: 'home', ingredients: [{ name: '계란', size: '30구', used: 1 }, { name: '모르는것', size: '1개' }], dishes: [{ name: '김치찌개', amt: 1 }] });
+  assert.equal(r.src, 'batch');
+  assert.equal(r.n.kcal, Math.round(500 + 136 * 0.55 + 250));
+  assert.deepEqual(r.unknown.map((u) => u.name), ['모르는것']);
+});
+
+test('찾기: 음식·재료·가공식품을 함께, 다른 이름으로 찾으면 그 이름으로', () => {
+  freshUser();
+  const names = (q) => N.searchFoods(q).map((x) => `${x.kind}:${x.name}`);
+  assert.deepEqual(names('올리브'), ['ing:올리브유']);
+  assert.ok(names('아몬드 브리즈').includes('ing:아몬드브리즈'));
+  assert.equal(N.searchFoods('아몬드브리즈')[0].product, true);
+  assert.equal(names('라면')[0], 'dish:라면');
+  S.upsert('foods', { name: '우리집 그래놀라', per: '100g', kcal: 450, c: 60, p: 10, f: 18 });
+  assert.ok(N.searchFoods('그래놀라').some((x) => x.custom && x.name === '우리집 그래놀라'));
+  assert.deepEqual(N.searchFoods(''), []);
+});
+
+test('재료를 음식처럼 더하기: 처음 양, 양 바꾸기, 영양 계산', () => {
+  freshUser();
+  assert.deepEqual(N.defaultPortion(N.findFood('올리브유')), { g: 10 });
+  assert.deepEqual(N.defaultPortion(N.findFood('아몬드브리즈')), { g: 190 });
+  assert.deepEqual(N.defaultPortion(N.findFood('두부')), { g: 100 });
+  assert.equal(N.extraAmount({ name: '계란', ing: true, g: 110 }), '2개');
+  assert.equal(N.stepExtra({ name: '계란', ing: true, g: 55 }, 1).g, 110);
+  assert.equal(N.stepExtra({ name: '올리브유', ing: true, g: 10 }, -1).g, 5);
+  assert.equal(N.stepExtra({ name: '올리브유', ing: true, g: 5 }, -1).g, 5);
+  assert.equal(N.stepExtra({ name: '두부', ing: true, g: 100 }, 1).g, 150);
+  const r = N.mealNutr({ type: 'delivery', dishes: [{ name: '짜장면', amt: 1 }, { name: '올리브유', ing: true, g: 10 }, { name: '아몬드브리즈', ing: true, g: 190 }] });
+  assert.equal(r.n.kcal, Math.round(693 + 92.1 + 26 * 1.9));
+});
+
+test('온라인 찾기: Open Food Facts 결과를 100g당 값으로 바꿔요', async () => {
+  const real = globalThis.fetch;
+  let asked = '';
+  globalThis.fetch = async (url) => {
+    asked = String(url);
+    return new Response(JSON.stringify({ hits: [
+      { product_name: 'Almond breeze', brands: ['xx:blue-diamond-almonds'], nutriments: { 'energy-kcal_100g': 15, carbohydrates_100g: 0.9, proteins_100g: 0.5, fat_100g: 0.9 } },
+      { product_name: '', nutriments: { 'energy-kcal_100g': 10 } },
+      { product_name: 'No energy', nutriments: {} },
+    ] }), { status: 200 });
+  };
+  try {
+    const r = await N.searchOnline('almond breeze');
+    assert.match(asked, /search\.openfoodfacts\.org\/search\?q=almond%20breeze/);
+    assert.deepEqual(r, [{ name: 'Almond breeze', brand: 'blue diamond almonds', quantity: '', kcal: 15, c: 0.9, p: 0.5, f: 0.9 }]);
+    globalThis.fetch = async () => new Response('', { status: 503 });
+    await assert.rejects(N.searchOnline('x'), /503/);
+    assert.deepEqual(await N.searchOnline('  '), []);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

@@ -68,7 +68,7 @@ export function mealsIn(month) {
 export function spendingEntries(month) {
   const out = [];
   for (const p of purchases()) {
-    if (!(p.date || '').startsWith(month)) continue;
+    if (p.stock || !(p.date || '').startsWith(month)) continue; // 원래 있던 재료는 지출이 아니에요
     out.push({ kind: 'purchase', id: p.id, date: p.date, cat: CATS[p.category] ? p.category : 'etc', amount: Number(p.amount) || 0, rec: p });
   }
   for (const m of meals()) {
@@ -211,7 +211,7 @@ function unitValue(price, size) {
 /** 품목별 가격 비교: 같은 이름끼리 묶어 구매처·시기별 단가를 봅니다 */
 export function priceBook() {
   const groups = new Map();
-  for (const p of purchases())
+  for (const p of purchases().filter((x) => !x.stock))
     for (const [i, it] of (p.items || []).entries()) {
       const name = (it.name || '').trim();
       if (!name || !Number(it.price)) continue;
@@ -243,7 +243,10 @@ export function priceBook() {
 }
 
 /** 냉장고: 장본 품목에서 끼니에 쓴 양을 빼고 남은 재료 (먼저 산 것부터 씁니다) */
-export function pantry() {
+export const pantry = () => pantryAll().filter((l) => l.left > l.amount * 0.001);
+
+/** 다 쓴 것까지 모든 재료: 쓴 양(used)과 어디에 썼는지(uses)도 함께 */
+export function pantryAll() {
   const lots = [];
   const list = purchases()
     .filter((p) => p.category === 'grocery')
@@ -254,9 +257,10 @@ export function pantry() {
       if (!name) continue;
       const s = parseSize(it.size);
       const amount = s ? s.amount : 1;
-      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done ? 0 : amount, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
+      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done ? 0 : amount, used: 0, uses: [], done: !!it.done, price: Number(it.price) || 0, stock: !!p.stock, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
     }
   // 집밥 재료와 대량 조리 재료를 날짜순으로 빼요 (대량 조리로 먹은 끼니는 재료가 없어서 두 번 빠지지 않아요)
+  const bset = new Set(batches().map((b) => b.id));
   const ms = [...meals().filter((m) => m.type === 'home'), ...batches()].sort((a, b) => (a.date < b.date ? -1 : 1));
   for (const m of ms)
     for (const g of m.ingredients || []) {
@@ -270,14 +274,20 @@ export function pantry() {
         if (lot.name !== name || lot.kind !== kind || lot.left <= 0 || lot.date > m.date) continue;
         const take = Math.min(lot.left, need);
         lot.left -= take;
+        lot.used += take;
+        lot.uses.push({ id: m.id, batch: bset.has(m.id), date: m.date, menu: m.menu || '', meal: m.meal || '', take });
         need -= take;
       }
     }
   const t = today();
   return lots
-    .filter((l) => l.left > l.amount * 0.001)
     .map((l) => ({ ...l, age: Math.round((parse(t) - parse(l.date)) / 86400000) }))
     .sort((a, b) => b.age - a.age);
+}
+
+/** 재료 한 줄(구매 기록 pid의 i번째 품목)의 남은 양·쓴 기록. 다 쓴 것도 돌려줘요 */
+export function pantryLot(pid, i) {
+  return pantryAll().find((l) => l.pid === pid && l.i === Number(i)) || null;
 }
 
 // 냉장고 재료 거르기·정렬하기

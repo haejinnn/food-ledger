@@ -143,3 +143,35 @@ test('남은 재료 거르기·정렬', () => {
   assert.deepEqual(names({ filter: 'low' }), ['우유']);
   assert.equal(lots[0].name, '우유'); // 원래 목록은 그대로
 });
+
+test('냉장고: 재료마다 얼마나, 어디에 썼는지 기록해요', () => {
+  freshUser();
+  const p = purchase({ date: '2026-12-01', items: [{ name: '양파', size: '1kg', price: 3000 }] });
+  meal({ date: '2026-12-02', menu: '카레', type: 'home', ingredients: [{ name: '양파', size: '1kg', used: 200 }] });
+  S.upsert('batches', { date: '2026-12-03', menu: '볶음밥', servings: 3, ingredients: [{ name: '양파', size: '1kg', used: 300 }] });
+  const lot = T.pantryLot(p.id, 0);
+  assert.equal(lot.used, 500);
+  assert.equal(lot.left, 500);
+  assert.deepEqual(lot.uses.map((u) => [u.menu, u.take, u.batch]), [['카레', 200, false], ['볶음밥', 300, true]]);
+});
+
+test('냉장고: 다 쓴 재료는 목록에서 빠지지만 자세히 보기로는 찾을 수 있어요', () => {
+  freshUser();
+  const p = purchase({ items: [{ name: '두부', size: '300g', price: 1500, done: true }] });
+  assert.equal(T.pantry().length, 0);
+  const lot = T.pantryLot(p.id, 0);
+  assert.equal(lot.done, true);
+  assert.equal(lot.left, 0);
+});
+
+test('원래 있던 재료: 냉장고에는 들어가고, 지출·가격 비교에는 안 들어가요', () => {
+  freshUser();
+  S.upsert('purchases', { date: '2026-12-02', category: 'grocery', stock: true, title: '원래 있던 재료', amount: 0, items: [{ name: '감자', size: '1kg', price: 2000 }] });
+  purchase({ date: '2026-12-03', amount: 5000, items: [{ name: '감자', size: '1kg', price: 5000 }] });
+  assert.equal(T.pantry().filter((l) => l.name === '감자').length, 2);
+  assert.ok(T.pantry().some((l) => l.stock));
+  const sp = T.monthSpending('2026-12');
+  assert.equal(sp.total, 5000);
+  assert.equal(sp.count, 1);
+  assert.equal(T.priceBook().find((x) => x.name === '감자').count, 1);
+});

@@ -43,6 +43,10 @@ const P = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+  down: '<path d="M5 9l7 7 7-7"/>',
+  pot: '<path d="M4 10h16v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M2 10h20M9 7c0-1.5 1.3-2.5 3-2.5s3 1 3 2.5"/>',
+  knife: '<path d="M4 20l8.5-8.5"/><path d="M12.5 11.5L20 4c.8 3.4-.6 6.6-3.6 8.4l-3.9-.9z"/>',
+  checklist: '<path d="M10 6h10M10 12h10M10 18h10M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2 2.3-2.2M4 18l1.2 1.2 2.3-2.2"/>',
   rows: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/>',
 };
 const STAR =
@@ -167,19 +171,24 @@ const state = {
   date: T.today(),
   month: T.today().slice(0, 7),
   filter: 'all',
-  ordersTab: 'list',
+  ordersTab: null, // 처음엔 첫 번째 탭
   week: T.weekStart(T.today()),
   q: '',
 };
 const view = $('#view');
 const sheet = $('#sheet');
-const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch, todo: renderTodo };
+const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch };
 const currentView = () => {
   const v = location.hash.slice(1);
   return VIEWS[v] ? v : 'home';
 };
 
 function render() {
+  if (location.hash === '#todo') {
+    // 예전 '준비할 일' 주소는 내역 화면의 준비할 일 탭으로
+    state.ordersTab = 'todo';
+    history.replaceState(null, '', '#orders');
+  }
   const v = currentView();
   view.innerHTML = VIEWS[v]();
   $$('.tabbar a').forEach((a) => {
@@ -437,46 +446,62 @@ function todoItem(t) {
   if (t.date) bits.push(dueLabel(t.date));
   if (t.repeat === 'weekly') bits.push('매주');
   const late = !t.done && t.date && t.date < T.today();
+  const k = S.TODO_KINDS[t.kind] || S.TODO_KINDS.etc;
   return `<li class="todo ${t.done ? 'done' : ''}">
-    <button class="tick" data-action="${t.done ? 'todo-undone' : 'todo-done'}" data-id="${esc(t.id)}" aria-label="${esc(t.title)} ${t.done ? '다시 할 일로' : '끝내기'}" aria-pressed="${!!t.done}">${t.done ? svg(P.check, 16, 2.4) : ''}</button>
+    <span class="todo-ic" style="background:${k.bg};color:${k.fg}" aria-hidden="true">${svg(P[k.icon], 16, 1.9)}</span>
     <button class="todo-main plain" data-action="edit-todo" data-id="${esc(t.id)}">
       <span class="title">${esc(t.title)}</span>
       <span class="meta ${late ? 'warn' : ''}">${esc(bits.join(' · '))}${t.memo ? ` · ${esc(t.memo)}` : ''}</span>
     </button>
     ${t.kind === 'prep' && !t.done ? `<button class="btn sm ghost" data-action="todo-batch" data-id="${esc(t.id)}">만들었어요</button>` : ''}
+    <button class="tick" data-action="${t.done ? 'todo-undone' : 'todo-done'}" data-id="${esc(t.id)}" aria-label="${esc(t.title)} ${t.done ? '다시 할 일로' : '끝내기'}" aria-pressed="${!!t.done}">${t.done ? svg(P.check, 14, 2.6) : ''}</button>
   </li>`;
 }
 
+// 접어 둔 묶음은 이 기기에 기억해요. 처음엔 오늘·내일·지난 일만 펼쳐 둬요.
+const TODO_OPEN_DEFAULT = { overdue: true, today: true, tomorrow: true, week: false, later: false, someday: false, done: false };
+const todoFold = () => S.getSettings().todoFold || {};
+const isOpen = (key) => (key in todoFold() ? !!todoFold()[key] : !!TODO_OPEN_DEFAULT[key]);
+
 function homeTodos() {
   const { items, more, total } = PL.upcomingTodos(T.today());
-  const head = `<div class="section-h"><h2>준비할 일</h2><span><a class="link-btn" href="#todo">${total ? `전체 ${total}` : '목록'} ›</a> <button class="link-btn" data-action="add-todo">+ 추가</button></span></div>`;
+  const folded = !!S.getSettings().homeTodoFolded;
+  const head = `<div class="section-h"><h2><button class="fold-h plain" data-action="home-todo-fold" aria-expanded="${!folded}">준비할 일${folded && total ? ` <small class="muted">${total}</small>` : ''}${svg(folded ? P.right : P.down, 16, 2)}</button></h2><span><a class="link-btn" href="#orders" data-action="goto-todo">${total ? `전체 ${total}` : '목록'} ›</a> <button class="link-btn" data-action="add-todo">+ 추가</button></span></div>`;
+  if (folded) return `<section class="sec">${head}</section>`;
   if (!items.length)
     return `<section class="sec">${head}<p class="hint">${
       total ? '모레까지 할 일은 없어요.' : '주말 밀프랩, 재료 손질, 장보기처럼 미리 해 둘 일을 적어 두면 여기에 보여요.'
     }</p></section>`;
-  return `<section class="sec">${head}<ul class="list todos">${items.map(todoItem).join('')}</ul>${more ? `<a class="more-link" href="#todo">${more}개 더 보기 ›</a>` : ''}</section>`;
+  return `<section class="sec">${head}<ul class="list todos">${items.map(todoItem).join('')}</ul>${more ? `<a class="more-link" href="#orders" data-action="goto-todo">${more}개 더 보기 ›</a>` : ''}</section>`;
 }
 
-function renderTodo() {
+const todoGroup = (key, label, items) =>
+  `<details class="todo-group" data-fold="${key}" ${isOpen(key) ? 'open' : ''}><summary><span>${label}</span><span class="cnt">${items.length}</span></summary><ul class="list todos">${items.map(todoItem).join('')}</ul></details>`;
+
+function todoBody() {
   const { groups, done, openCount } = PL.todoGroups(T.today());
+  const keys = [...groups.map((g) => g.key), ...(done.length ? ['done'] : [])];
+  const allOpen = keys.length && keys.every(isOpen);
   return `
-  <header class="top">
-    <div><a class="eyebrow back" href="#home">‹ 홈으로</a><h1>준비할 일</h1></div>
-    <div class="top-actions">${gearBtn()}</div>
-  </header>
-  <button class="btn block" data-action="add-todo">${svg(P.plus, 18, 2.2)}할 일 추가</button>
-  <div class="chips scroll-line" role="group" aria-label="빠른 추가">${Object.entries(S.TODO_KINDS)
-    .filter(([k]) => k !== 'etc')
-    .map(([k, v]) => `<button class="pill" data-action="add-todo" data-kind="${k}">+ ${v.label}</button>`)
-    .join('')}</div>
+  <div class="todo-add" role="group" aria-label="할 일 추가">
+    <button class="btn sm" data-action="add-todo">${svg(P.plus, 15, 2.4)}할 일</button>
+    ${Object.entries(S.TODO_KINDS)
+      .filter(([k]) => k !== 'etc')
+      .map(([k, v]) => `<button class="btn sm ghost" data-action="add-todo" data-kind="${k}"><span style="color:${v.fg};display:inline-flex">${svg(P[v.icon], 15, 2)}</span>${v.label}</button>`)
+      .join('')}
+  </div>
   ${
-    openCount
-      ? groups
-          .map((g) => `<section class="sec"><h2 class="date-h"><span>${g.label}</span><span class="muted small">${g.items.length}</span></h2><ul class="list todos">${g.items.map(todoItem).join('')}</ul></section>`)
-          .join('')
-      : `<div class="empty">할 일이 없어요.<br>주말에 몰아서 밀프랩을 하거나, 전날 재료를 손질해 두면 평일 끼니가 쉬워져요.</div>`
+    openCount || done.length
+      ? `<div class="todo-groups">
+    <div class="todo-groups-h"><span class="muted small">할 일 ${openCount}개</span>${
+      keys.length ? `<button class="link-btn tiny" data-action="todo-fold-all" data-val="${allOpen ? 0 : 1}">${allOpen ? '모두 접기' : '모두 펼치기'}</button>` : ''
+    }</div>
+    ${groups.map((g) => todoGroup(g.key, g.label, g.items)).join('')}
+    ${done.length ? todoGroup('done', '끝낸 일', done) : ''}
+  </div>`
+      : ''
   }
-  ${done.length ? `<details class="past-batches"><summary>끝낸 일 ${done.length}</summary><ul class="list todos">${done.map(todoItem).join('')}</ul></details>` : ''}`;
+  ${openCount ? '' : `<div class="empty">할 일이 없어요.<br>주말에 몰아서 밀프랩을 하거나, 전날 재료를 손질해 두면 평일 끼니가 쉬워져요.</div>`}`;
 }
 
 function openTodo(id, preset = {}) {
@@ -495,9 +520,9 @@ function openTodo(id, preset = {}) {
       <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
       <h2>${F.isNew ? '할 일 추가' : '할 일 고치기'}</h2>
     </div>
-    <fieldset><legend>종류</legend>
+    <fieldset><legend>유형</legend>
       <div class="seg cols4">${Object.entries(S.TODO_KINDS)
-        .map(([k, v]) => `<button type="button" class="chip" data-group="kind" data-val="${k}">${v.label}</button>`)
+        .map(([k, v]) => `<button type="button" class="chip kind-chip" data-group="kind" data-val="${k}" style="--kfg:${v.fg}">${svg(P[v.icon], 15, 2)}${v.label}</button>`)
         .join('')}</div>
       <p class="hint" id="td-kind-hint"></p>
     </fieldset>
@@ -591,25 +616,37 @@ function completeTodo(id, extra = {}, quiet = false) {
 }
 
 // ---------- 구매·주문 내역 ----------
+// 내역 화면의 탭: 옆으로 밀어서(스와이프) 넘길 수도 있어요
+// 순서는 설정에서 바꿀 수 있고, 이 기기에 기억해요
 const ORDER_TABS = [
-  ['list', '지출 내역'],
-  ['pantry', '냉장고'],
-  ['price', '가격 비교'],
+  ['todo', '준비할 일', '준비할 일'],
+  ['pantry', '냉장고', '냉장고'],
+  ['list', '지출 내역', '장보기·지출'],
+  ['price', '가격 비교', '가격 비교'],
 ];
+function orderTabs() {
+  const keys = PL.applyOrder(ORDER_TABS.map(([k]) => k), S.getSettings().ordersOrder);
+  return keys.map((k) => ORDER_TABS.find(([x]) => x === k));
+}
+const curOrdersTab = () => {
+  const tabs = orderTabs();
+  return (tabs.find(([k]) => k === state.ordersTab) || tabs[0])[0];
+};
 
 function renderOrders() {
-  const tabs = `<div class="tabs3" role="tablist">${ORDER_TABS.map(
-    ([k, l]) => `<button role="tab" data-action="orders-tab" data-val="${k}" aria-selected="${state.ordersTab === k}">${l}</button>`,
+  const tabs0 = orderTabs();
+  const cur = tabs0.find(([k]) => k === curOrdersTab());
+  const tabs = `<div class="tabs3" role="tablist" style="--n:${tabs0.length}">${tabs0.map(
+    ([k, l]) => `<button role="tab" data-action="orders-tab" data-val="${k}" aria-selected="${cur[0] === k}">${l}</button>`,
   ).join('')}</div>`;
   const head = `
   <header class="top">
-    <h1>장보기·지출</h1>
-    ${gearBtn()}
+    <h1>${cur[2]}</h1>
+    <div class="top-actions">${gearBtn()}</div>
   </header>
   ${tabs}`;
-  if (state.ordersTab === 'pantry') return head + renderPantry();
-  if (state.ordersTab === 'price') return head + renderPrices();
-  return head + renderSpendList();
+  const body = cur[0] === 'pantry' ? renderPantry() : cur[0] === 'price' ? renderPrices() : cur[0] === 'todo' ? todoBody() : renderSpendList();
+  return `${head}<div class="tab-body" id="tab-body">${body}</div>`;
 }
 
 function renderSpendList() {
@@ -724,24 +761,28 @@ function lotAmount(l, withTotal = true) {
   return `${esc(T.amountText(l.left, l.kind, l.unit))}${withTotal && l.kind !== 'pt' ? ` <small>/ ${esc(T.amountText(l.amount, l.kind, l.unit))}</small>` : ''}`;
 }
 const lotAge = (l) => (l.age === 0 ? '오늘' : `${l.age}일 전`);
+// 얼마나 썼는지: 끼니·만들어 둔 음식 기록에 재료로 적은 양 기준
+const usedPct = (l) => (l.amount ? Math.round((l.used / l.amount) * 100) : 0);
+const usedText = (l) => (l.used > 0 ? `${T.amountText(l.used, l.kind, l.unit)} 씀 (${usedPct(l)}%)` : '아직 안 씀');
 const lotPct = (l) => Math.max(4, Math.round((l.left / l.amount) * 100));
 const doneBtn = (l, cls = 'btn ghost sm', label = '다 썼어요') =>
   `<button class="${cls}" data-action="pantry-done" data-pid="${esc(l.pid)}" data-i="${l.i}" aria-label="${esc(l.name)} 다 썼어요">${label}</button>`;
 
+const lotBtn = (l) => `data-action="lot-detail" data-pid="${esc(l.pid)}" data-i="${l.i}"`;
 function lotCard(l) {
   return `<li class="${l.age >= 7 ? 'old' : ''}">
-    <div class="pt-main">
+    <button class="pt-main plain" ${lotBtn(l)}>
       <div class="row"><b class="nm">${esc(l.name)}</b><span class="num left">${lotAmount(l)}</span></div>
       <div class="meter"><i style="width:${lotPct(l)}%"></i></div>
-      <span class="meta">${lotAge(l)} · ${esc(l.store || '구매처 없음')}${l.age >= 7 ? ' · <b class="warn">오래됨</b>' : ''}</span>
-    </div>
+      <span class="meta">${lotAge(l)} · ${esc(l.stock ? '원래 있던 재료' : l.store || '구매처 없음')}${l.kind !== 'pt' ? ` · ${esc(usedText(l))}` : ''}${l.age >= 7 ? ' · <b class="warn">오래됨</b>' : ''}</span>
+    </button>
     ${doneBtn(l)}
   </li>`;
 }
 function lotRow(l) {
   return `<li class="${l.age >= 7 ? 'old' : ''}">
-    <b class="nm">${esc(l.name)}</b>
-    <span class="num left">${lotAmount(l, false)}</span>
+    <button class="nm plain" ${lotBtn(l)}>${esc(l.name)}</button>
+    <span class="num left">${lotAmount(l, false)}${l.kind !== 'pt' && l.used > 0 ? `<small class="used">${usedPct(l)}% 씀</small>` : ''}</span>
     <span class="age">${lotAge(l)}</span>
     ${doneBtn(l, 'icon-btn plain sm', svg(P.check, 16, 2))}
   </li>`;
@@ -749,10 +790,12 @@ function lotRow(l) {
 function lotTile(l) {
   return `<li class="${l.age >= 7 ? 'old' : ''}">
     ${doneBtn(l, 'tile-done', svg(P.check, 14, 2.2))}
-    <b class="nm">${esc(l.name)}</b>
-    <span class="num left">${lotAmount(l, false)}</span>
-    <div class="meter"><i style="width:${lotPct(l)}%"></i></div>
-    <span class="age">${lotAge(l)}</span>
+    <button class="tile-open plain" ${lotBtn(l)}>
+      <b class="nm">${esc(l.name)}</b>
+      <span class="num left">${lotAmount(l, false)}</span>
+      <span class="meter"><i style="width:${lotPct(l)}%"></i></span>
+      <span class="age">${lotAge(l)}${l.kind !== 'pt' && l.used > 0 ? ` · ${usedPct(l)}% 씀` : ''}</span>
+    </button>
   </li>`;
 }
 
@@ -760,7 +803,7 @@ function renderPantry() {
   const all = T.pantry();
   if (!all.length)
     return `${batchSection()}<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
-    <button class="btn block ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기 추가</button>`;
+    <div class="grid2"><button class="btn ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기 추가</button><button class="btn ghost" data-action="add-stock">${svg(P.plus, 18, 2)}있던 재료 등록</button></div>`;
   const pp = pantryPrefs();
   const lots = T.pantryView(all, pp);
   const old = all.filter((l) => l.age >= 7).length;
@@ -776,7 +819,8 @@ function renderPantry() {
       ([k, l, ico]) => `<button class="icon-btn plain sm" data-action="pantry-pref" data-k="view" data-val="${k}" aria-label="${l}로 보기" aria-pressed="${pp.view === k}">${svg(P[ico], 18)}</button>`,
     ).join('')}</div>
   </div>
-  <p class="hint">끼니 기록의 재료로 쓴 만큼 빠져요. 기록 없이 다 쓴 재료는 '다 썼어요'(✓)를 눌러 주세요.</p>
+  <p class="hint">끼니 기록의 재료로 쓴 만큼 빠져요. 기록 없이 다 쓴 재료는 '다 썼어요'(✓)를 눌러 주세요. 재료를 누르면 얼마나 썼는지 볼 수 있어요.</p>
+  <button class="btn block ghost sm" data-action="add-stock">${svg(P.plus, 16, 2)}장보기 없이 있던 재료 등록</button>
   ${old ? `<p class="warn-box small">산 지 일주일이 넘은 재료가 ${old}개 있어요. 먼저 써 볼까요?</p>` : ''}
   <div class="pantry-tools">
     <div class="chips" role="group" aria-label="거르기">${T.PANTRY_FILTERS.map(
@@ -786,6 +830,50 @@ function renderPantry() {
     <select id="pantry-sort" class="input sm-select" data-pantry-sort>${T.PANTRY_SORTS.map(([k, l]) => `<option value="${k}" ${pp.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
   </div>
   ${lots.length ? list : `<p class="hint center">조건에 맞는 재료가 없어요.</p>`}`;
+}
+
+// 재료 한 줄 자세히: 산 양·쓴 양·남은 양과 어디에 썼는지
+function openLot(pid, i) {
+  const l = T.pantryLot(pid, i);
+  if (!l) return toast('재료를 찾을 수 없어요');
+  F = null;
+  const amt = (v) => (l.kind === 'pt' ? '' : esc(T.amountText(v, l.kind, l.unit)));
+  const rest = l.done ? '다 쓴 것으로 표시함' : l.kind === 'pt' ? '양을 몰라요 (용량을 적으면 계산돼요)' : amt(l.left);
+  openSheet(`
+  <div class="sheet-form">
+    <div class="sheet-h">
+      <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
+      <h2>${esc(l.name)}</h2>
+    </div>
+    <div class="lot-stats">
+      <div><span class="k">${l.stock ? '등록한 양' : '산 양'}</span><b class="num">${l.kind === 'pt' ? '–' : amt(l.amount)}</b></div>
+      <div><span class="k">쓴 양</span><b class="num">${l.kind === 'pt' ? '–' : amt(l.used)}</b>${l.kind !== 'pt' ? `<small>${usedPct(l)}%</small>` : ''}</div>
+      <div><span class="k">남은 양</span><b class="num">${rest}</b></div>
+    </div>
+    ${l.kind !== 'pt' ? `<div class="meter"><i style="width:${Math.min(100, usedPct(l))}%"></i></div>` : ''}
+    <dl class="kv-list">
+      <div><dt>${l.stock ? '등록한 날' : '산 날'}</dt><dd>${T.dayLabel(l.date)} (${lotAge(l)})</dd></div>
+      ${l.stock ? '<div><dt>어디서</dt><dd>원래 있던 재료</dd></div>' : `<div><dt>구매처</dt><dd>${esc(l.store || '없음')}</dd></div>`}
+      ${l.size ? `<div><dt>용량</dt><dd>${esc(l.size)}</dd></div>` : ''}
+      ${l.price ? `<div><dt>가격</dt><dd class="num">${won(l.price)}${l.kind !== 'pt' && l.used ? ` · 쓴 만큼 ${won((l.price * l.used) / l.amount)}` : ''}</dd></div>` : ''}
+    </dl>
+    <h3 class="h-xs">쓴 기록 ${l.uses.length ? l.uses.length : ''}</h3>
+    ${
+      l.uses.length
+        ? `<ul class="list">${l.uses
+            .slice()
+            .reverse()
+            .map(
+              (u) => `<li><button class="item" data-action="${u.batch ? 'edit-batch' : 'edit-meal'}" data-id="${esc(u.id)}">
+          <span class="main"><span class="title">${esc(u.menu || (u.batch ? '만들어 둔 음식' : '끼니'))}</span><span class="meta">${T.shortDay(u.date)}${u.batch ? ' · 대량 조리' : u.meal ? ` · ${esc(u.meal)}` : ''}</span></span>
+          <span class="amt"><b class="num">${esc(T.amountText(u.take, l.kind, l.unit))}</b></span></button></li>`,
+            )
+            .join('')}</ul>`
+        : '<p class="hint">아직 끼니 기록에 재료로 쓴 적이 없어요.</p>'
+    }
+    ${l.done ? '' : doneBtn(l, 'btn block ghost', '다 썼어요')}
+    <button type="button" class="btn block ghost" data-action="${l.stock ? 'edit-stock' : 'edit-purchase'}" data-id="${esc(l.pid)}">${l.stock ? '등록한 재료 고치기' : '구매 기록 보기'}</button>
+  </div>`);
 }
 
 // ---------- 가격 비교 ----------
@@ -1254,6 +1342,22 @@ function bodySection() {
   </section>`;
 }
 
+function tabOrderSection() {
+  const tabs = orderTabs();
+  return `<section class="card form-card" id="tab-order">
+    <h2 class="h-sm">내역 탭 순서</h2>
+    <p class="hint">내역 화면 위쪽 탭의 순서예요. 맨 위가 처음 열리는 탭이고, 이 기기에 기억돼요.</p>
+    <ol class="order-list">${tabs
+      .map(
+        ([k, l], i) => `<li><span class="n num">${i + 1}</span><b>${l}</b>
+        <button class="icon-btn plain sm" data-action="tab-move" data-k="${k}" data-n="-1" aria-label="${l} 위로" ${i === 0 ? 'disabled' : ''}>${svg('<path d="M6 15l6-6 6 6"/>', 18, 2)}</button>
+        <button class="icon-btn plain sm" data-action="tab-move" data-k="${k}" data-n="1" aria-label="${l} 아래로" ${i === tabs.length - 1 ? 'disabled' : ''}>${svg('<path d="M6 9l6 6 6-6"/>', 18, 2)}</button></li>`,
+      )
+      .join('')}</ol>
+    ${S.getSettings().ordersOrder ? `<button class="link-btn" data-action="tab-order-reset">기본 순서로 되돌리기</button>` : ''}
+  </section>`;
+}
+
 function renderSettings() {
   const p = S.prefs();
   const c = Sync.config();
@@ -1278,6 +1382,8 @@ function renderSettings() {
   </section>
 
   ${bodySection()}
+
+  ${tabOrderSection()}
 
   ${
     S.templates().length
@@ -1490,8 +1596,8 @@ function openMeal(id) {
     </div>
 
     <section class="cost-box" id="home-box">
-      <div class="row"><h3>재료 원가로 계산</h3></div>
-      <p class="hint">구매한 품목에서 고르면 가격·용량이 채워져요. 쓴 양(g)을 적으면 그만큼만 계산해요.</p>
+      <div class="row"><h3 id="home-box-h">재료 원가로 계산</h3></div>
+      <p class="hint" id="home-box-hint">구매한 품목에서 고르면 가격·용량이 채워져요. 쓴 양(g)을 적으면 그만큼만 계산해요.</p>
       <div class="ing head" aria-hidden="true"><span>재료</span><span class="r">산 가격</span><span class="r">쓴 양</span><span></span></div>
       <div id="ing-list"></div>
       <div class="ing-picker" id="ing-picker" hidden>
@@ -1506,7 +1612,7 @@ function openMeal(id) {
       <div class="field" id="home-manual"><label for="f-homecost" class="hint">재료 없이 원가만 적어도 돼요</label>
         <div class="money"><span>₩</span><input id="f-homecost" data-f="cost" inputmode="numeric" placeholder="0" value="${fmt(d.cost)}"></div>
       </div>
-      <div class="row total"><span>이 한 끼 원가</span><b class="num" id="home-total"></b></div>
+      <div class="row total"><span id="home-total-l">이 한 끼 원가</span><b class="num" id="home-total"></b></div>
       <datalist id="dl-groc">${groc.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
     </section>
 
@@ -1522,7 +1628,7 @@ function openMeal(id) {
       <div id="food-new"></div>
       <div class="dish-list" id="dish-list"></div>
       <div class="chips" id="dish-suggest"></div>
-      <input class="input" id="dish-search" placeholder="음식 찾아 더하기 (예: 공기밥, 짜장면)" autocomplete="off" aria-label="음식 찾아 더하기">
+      <input class="input" id="dish-search" placeholder="음식·재료·가공식품 찾기 (예: 공기밥, 올리브유, 아몬드브리즈)" autocomplete="off" aria-label="음식 찾아 더하기">
       <ul class="pick-list" id="dish-results" hidden></ul>
       <details class="nutr-manual" ${d.nutrManual && Number(d.nutrManual.kcal) ? 'open' : ''}><summary>직접 적기</summary>
         <div class="nm-grid">${[
@@ -1618,15 +1724,22 @@ function refreshMeal() {
   $('#batch-on', sheet).hidden = !bt;
   $('#batch-pick', sheet).hidden = !!bt || !home;
   if (bt) {
-    $('#batch-on-name', sheet).textContent = `${bt.menu} · 한 끼 ${won(d.cost)}`;
+    $('#batch-on-name', sheet).textContent = `${bt.menu} · 한 끼 ${won(T.batchInfo(bt).per)}`;
     $('#batch-on-meta', sheet).textContent = `${T.shortDay(bt.date)} 대량 조리 · ${bt.servings}끼 분량`;
   }
-  $('#home-box', sheet).hidden = !home || !!bt;
+  // 만들어 둔 음식으로 먹을 때도 계란 프라이·김치처럼 곁들인 재료를 더할 수 있어요
+  $('#home-box', sheet).hidden = !home;
+  $('#home-box-h', sheet).textContent = bt ? '곁들여 먹은 것 (선택)' : '재료 원가로 계산';
+  $('#home-box-hint', sheet).textContent = bt
+    ? '반찬이나 더 넣은 재료를 적으면 재료비와 영양에 더해져요. 만들어 둔 음식은 위에서 한 끼 몫으로 계산돼요.'
+    : '구매한 품목에서 고르면 가격·용량이 채워져요. 쓴 양(g)을 적으면 그만큼만 계산해요.';
+  $('#home-total-l', sheet).textContent = bt ? '이 한 끼 합계' : '이 한 끼 원가';
   $('#tpl-switch', sheet).hidden = !!bt;
   $('#paid-box', sheet).hidden = home;
   const hasIng = d.ingredients.length > 0;
-  $('#home-manual', sheet).hidden = hasIng;
-  if (home && hasIng) d.cost = ingCost(d.ingredients);
+  $('#home-manual', sheet).hidden = hasIng || !!bt;
+  if (bt) d.cost = batchMealCost(bt, d.ingredients);
+  else if (home && hasIng) d.cost = ingCost(d.ingredients);
   $('#home-total', sheet).textContent = won(d.cost);
   $$('[data-f="cost"]', sheet).forEach((i) => {
     if (i !== document.activeElement) i.value = fmt(d.cost);
@@ -1687,6 +1800,11 @@ function renderFoodNew() {
       .map(([k, l]) => `<label><span>${l}</span><input class="input num" data-fn="${k}" inputmode="decimal" value="${x[k] ?? ''}"></label>`)
       .join('')}</div>
     <p class="hint">포장지 영양성분표를 보고 적어 주세요. 다음부터는 이 이름을 자동으로 계산해요.</p>
+    <div class="online-food">
+      <button type="button" class="btn ghost sm" data-action="food-online">${svg(P.search, 15, 2)}온라인에서 찾기</button>
+      <small class="muted">Open Food Facts(공개 식품 DB)에 이름만 보내요. 해외 제품 위주라 영어 이름이 더 잘 찾아져요.</small>
+      <ul class="pick-list" id="online-results" hidden></ul>
+    </div>
     <div class="grid2"><button type="button" class="btn ghost" data-action="food-cancel">취소</button><button type="button" class="btn" data-action="food-save">저장</button></div>
   </div>`;
   $('[data-fn="kcal"]', box).focus();
@@ -1699,13 +1817,22 @@ function renderNutr() {
   $('#nutr-sum', sheet).textContent = r.n ? N.nutrText(r.n, r.src !== 'manual') : '–';
   const hasBase = !!d.batchId || (d.type === 'home' && d.ingredients.length);
   $('#nutr-src', sheet).textContent = r.n
-    ? `${SRC_TEXT[r.src] || ''}${r.src !== 'manual' && d.dishes.length && r.src !== 'dish' ? ' + 고른 음식' : ''} · 추정치예요`
+    ? `${SRC_TEXT[r.src] || ''}${r.src === 'batch' && d.ingredients.some((it) => (it.name || '').trim()) ? ' + 곁들인 재료' : ''}${r.src !== 'manual' && d.dishes.length && r.src !== 'dish' ? ' + 고른 음식' : ''} · 추정치예요`
     : hasBase
       ? '재료 용량을 알면 자동으로 계산해요. 아래에서 음식을 고르거나 직접 적어도 돼요.'
       : '메뉴에 맞는 음식을 고르면 1인분 기준으로 계산해요.';
   $('#nutr-unknown', sheet).innerHTML = r.src === 'manual' ? '' : unknownHtml(r.unknown);
   $('#dish-list', sheet).innerHTML = d.dishes
     .map((x, i) => {
+      if (x.ing) {
+        const e = N.extraNutr(x);
+        if (!e) return '';
+        return `<div class="dish-row" data-i="${i}"><span class="nm">${esc(x.name)}<small>${fmt(e.kcal)}kcal</small></span>
+        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="-1" aria-label="양 줄이기">−</button>
+        <span class="amt num">${esc(N.extraAmount(x))}</span>
+        <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="1" aria-label="양 늘리기">+</button>
+        <button type="button" class="icon-btn plain sm" data-action="dish-del" aria-label="${esc(x.name)} 빼기">${svg(P.close, 14)}</button></div>`;
+      }
       const dish = N.getDish(x.name);
       if (!dish) return '';
       const amt = Number(x.amt) || 1;
@@ -1721,16 +1848,25 @@ function renderNutr() {
   $('#dish-suggest', sheet).innerHTML = r.src === 'manual' ? '' : sug.map((x) => `<button type="button" class="pill sm" data-action="dish-add" data-name="${esc(x.name)}">+ ${esc(x.name)} <small>${fmt(x.kcal)}kcal</small></button>`).join('');
 }
 
+// 음식·재료·가공식품을 함께 찾아요. 없으면 직접 적거나 온라인(Open Food Facts)에서 찾을 수 있어요.
+const FOOD_TAG = { dish: '음식', ing: '재료', product: '가공식품', custom: '내가 적음' };
 function renderDishResults() {
   const box = $('#dish-results', sheet);
   const q = $('#dish-search', sheet).value;
-  const list = N.searchDishes(q);
+  const list = N.searchFoods(q);
   box.hidden = !q.trim();
-  box.innerHTML = list.length
-    ? list
-        .map((x) => `<li><button type="button" class="pick" data-action="dish-add" data-name="${esc(x.name)}"><span class="nm">${esc(x.name)}</span><small>1${esc(x.unit)}</small><span class="num">${fmt(x.kcal)}kcal</span></button></li>`)
-        .join('')
-    : `<li class="hint empty">찾는 음식이 없어요. '직접 적기'를 이용해 주세요</li>`;
+  const tail = q.trim()
+    ? `<li class="pick-more"><button type="button" class="link-btn tiny" data-action="food-new" data-name="${esc(q.trim())}" data-add="1">'${esc(q.trim())}' 영양 정보 직접 적기 · 온라인에서 찾기 ›</button></li>`
+    : '';
+  box.innerHTML =
+    (list.length
+      ? list
+          .map((x) => {
+            const tag = x.kind === 'dish' ? 'dish' : x.custom ? 'custom' : x.product ? 'product' : 'ing';
+            return `<li><button type="button" class="pick" data-action="dish-add" data-kind="${x.kind}" data-name="${esc(x.name)}"><span class="nm">${esc(x.name)} <em class="ftag ${tag}">${FOOD_TAG[tag]}</em></span><small>${esc(x.unit)}</small><span class="num">${fmt(x.kcal)}kcal</span></button></li>`;
+          })
+          .join('')
+      : `<li class="hint empty">찾는 음식이 없어요.</li>`) + tail;
 }
 
 async function saveMeal() {
@@ -1738,8 +1874,8 @@ async function saveMeal() {
   if (!d.date) return toast('날짜를 골라 주세요');
   const bt = d.batchId ? S.getBatch(d.batchId) : null;
   if (bt) {
-    d.ingredients = [];
-    d.cost = Math.round(T.batchInfo(bt).per);
+    d.ingredients = d.ingredients.filter((it) => (it.name || '').trim() || Number(it.price));
+    d.cost = batchMealCost(bt, d.ingredients);
   } else if (d.type === 'home') {
     delete d.batchId;
     d.ingredients = d.ingredients.filter((it) => (it.name || '').trim() || Number(it.price));
@@ -1749,7 +1885,7 @@ async function saveMeal() {
     d.ingredients = [];
   }
   const prevBatch = F.prevBatch;
-  d.dishes = (d.dishes || []).filter((x) => N.getDish(x.name));
+  d.dishes = (d.dishes || []).filter((x) => (x.ing ? N.findFood(x.name) : N.getDish(x.name)));
   if (!d.nutrManual || !Number(d.nutrManual.kcal)) delete d.nutrManual;
   const nr = N.mealNutr(d);
   if (nr.n) {
@@ -1801,12 +1937,12 @@ function settleBatch(id) {
   const servings = Math.max(1, Number(b.servings) || 1);
   if (!b.closed && eaten.length >= servings) b = S.upsert('batches', { ...b, closed: 'eaten', closedAt: T.today() });
   else if (b.closed === 'eaten' && eaten.length < servings) b = S.upsert('batches', { ...b, closed: false, closedAt: '' });
-  const per = Math.round(T.batchInfo(b).per);
   for (const m of eaten) {
+    const cost = batchMealCost(b, m.ingredients);
     const nr = N.mealNutr(m);
     const nutr = nr.n || undefined;
     const same = JSON.stringify(nutr || null) === JSON.stringify(m.nutr || null);
-    if (Number(m.cost) !== per || !same) S.upsert('meals', { ...m, cost: per, nutr, nutrSrc: nr.n ? nr.src : undefined });
+    if (Number(m.cost) !== cost || !same) S.upsert('meals', { ...m, cost, nutr, nutrSrc: nr.n ? nr.src : undefined });
   }
 }
 
@@ -1849,7 +1985,7 @@ function openBatch(id, preset = {}, fromTodo = null) {
         </div>
       </div>
       <button type="button" class="link-btn self-start" data-action="add-ing" id="add-ing">+ 재료 추가</button>
-      <div class="field" id="home-manual"><label for="b-cost" class="hint">재료 없이 재료비만 적어도 돼요</label>
+      <div class="field" id="home-manual"><label for="b-cost" class="hint">재료 없이 원가만 적어도 돼요</label>
         <div class="money"><span>₩</span><input id="b-cost" data-f="cost" inputmode="numeric" placeholder="0" value="${fmt(d.cost)}"></div>
       </div>
       <div class="row total"><span>재료비 합계</span><b class="num" id="home-total"></b></div>
@@ -1952,6 +2088,9 @@ function saveBatch() {
   toast(isNew ? `${d.menu} ${d.servings}끼 분량을 기록했어요${fromTodo ? ' · 할 일도 끝냈어요' : ''}` : '수정했어요');
 }
 
+/** 만들어 둔 음식 한 끼 몫 + 곁들여 먹은 재료비 */
+const batchMealCost = (b, extras) => Math.round(T.batchInfo(b).per) + ingCost((extras || []).filter((it) => (it.name || '').trim() || Number(it.price)));
+
 function useBatch(id) {
   const b = S.getBatch(id);
   if (!b || !F || F.kind !== 'meal') return;
@@ -2000,7 +2139,7 @@ function openWorkout(id) {
             .join('')}</div></div>`
         : ''
     }
-    <fieldset><legend>종류</legend>
+    <fieldset><legend>유형</legend>
       <div class="chips">${N.WORKOUTS.map(([k]) => `<button type="button" class="pill" data-group="kind" data-val="${k}">${k}</button>`).join('')}</div>
     </fieldset>
     <div class="field" id="wk-name-f"><label for="w-name">운동 이름</label><input id="w-name" class="input" data-f="name" value="${esc(d.name || '')}" placeholder="예) 배드민턴, 클라이밍" maxlength="30"></div>
@@ -2148,6 +2287,50 @@ function renderItemList() {
     .join('');
 }
 
+// ---------- 원래 있던 재료 ----------
+// 장보기 없이 집에 있던 재료를 냉장고에 넣어요. 지출에는 들어가지 않아요(가격은 적으면 재료비 계산에만 써요).
+function openStock(id) {
+  const rec = id ? S.getPurchase(id) : null;
+  if (id && !rec) return toast('기록을 찾을 수 없어요');
+  F = {
+    kind: 'stock',
+    isNew: !rec,
+    d: rec ? structuredClone(rec) : { date: T.today(), category: 'grocery', stock: true, store: '', title: '원래 있던 재료', items: [{ name: '', size: '', price: 0 }], amount: 0, memo: '' },
+  };
+  F.d.items = Array.isArray(F.d.items) && F.d.items.length ? F.d.items : [{ name: '', size: '', price: 0 }];
+  const d = F.d;
+  openSheet(`
+  <form class="sheet-form" data-form="stock" novalidate>
+    ${sheetHead(F.isNew ? '있던 재료 등록' : '등록한 재료 고치기', d.date)}
+    <p class="hint">장보기 없이 집에 원래 있던 재료를 냉장고에 넣어요. 지출에는 들어가지 않아요.</p>
+    <section class="cost-box">
+      <div class="row"><h3>재료</h3><span class="hint">용량을 적으면 남은 양을 계산해요</span></div>
+      <div class="item-row head" aria-hidden="true"><span>재료</span><span>용량</span><span class="r">가격(선택)</span><span></span></div>
+      <div id="item-list"></div>
+      <button type="button" class="link-btn self-start" data-action="add-item">+ 재료 추가</button>
+    </section>
+    <div class="field"><label for="s-memo">메모</label>
+      <textarea id="s-memo" class="input" data-f="memo" rows="2" maxlength="300" placeholder="예) 엄마가 주신 반찬 재료">${esc(d.memo || '')}</textarea>
+    </div>
+    <button type="submit" class="btn block">저장하기</button>
+    ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
+  </form>`);
+  renderItemList();
+  if (F.isNew) $('#item-list .nm', sheet)?.focus();
+}
+
+function saveStock() {
+  const d = F.d;
+  if (!d.date) return toast('날짜를 골라 주세요');
+  d.items = d.items.filter((i) => (i.name || '').trim());
+  if (!d.items.length) return toast('재료 이름을 적어 주세요');
+  Object.assign(d, { category: 'grocery', stock: true, amount: 0, store: '', title: '원래 있던 재료' });
+  const isNew = F.isNew;
+  closeSheet();
+  S.upsert('purchases', d);
+  toast(isNew ? `재료 ${d.items.length}개를 냉장고에 넣었어요` : '수정했어요');
+}
+
 function refreshPurchase() {
   const d = F.d;
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
@@ -2216,6 +2399,7 @@ sheet.addEventListener('submit', (e) => {
   else if (F.kind === 'batch') saveBatch();
   else if (F.kind === 'workout') saveWorkout();
   else if (F.kind === 'todo') saveTodo();
+  else if (F.kind === 'stock') saveStock();
   else savePurchase();
 });
 
@@ -2225,6 +2409,7 @@ function refreshForm() {
   else if (F.kind === 'batch') refreshBatch();
   else if (F.kind === 'workout') refreshWorkout();
   else if (F.kind === 'todo') refreshTodo();
+  else if (F.kind === 'stock') return;
   else refreshPurchase();
 }
 
@@ -2277,7 +2462,7 @@ sheet.addEventListener('input', (e) => {
     else if (el.dataset.item === 'size') it.size = el.value;
     else it.price = num(el.value);
     row.querySelector('[data-unit]').textContent = T.unitPrice(it.price, it.size);
-    return refreshPurchase();
+    return refreshForm();
   }
   const f = el.dataset.f;
   if (!f || f === 'photo' || f === 'scan') return;
@@ -2474,6 +2659,10 @@ document.addEventListener('click', async (e) => {
       return openMeal(btn.dataset.id);
     case 'add-purchase':
       return openPurchase();
+    case 'add-stock':
+      return openStock();
+    case 'edit-stock':
+      return openStock(btn.dataset.id);
     case 'add-workout':
       return openWorkout();
     case 'edit-workout':
@@ -2494,15 +2683,23 @@ document.addEventListener('click', async (e) => {
       $('#w-min', sheet).value = F.d.min || '';
       return refreshWorkout();
     case 'dish-add': {
-      if (!F.d.dishes.some((x) => x.name === btn.dataset.name)) F.d.dishes.push({ name: btn.dataset.name, amt: 1 });
+      const name = btn.dataset.name;
+      if (!F.d.dishes.some((x) => x.name === name)) {
+        if (btn.dataset.kind === 'ing') {
+          const food = N.findFood(name);
+          if (food) F.d.dishes.push({ name, ing: true, ...N.defaultPortion(food) });
+        } else F.d.dishes.push({ name, amt: 1 });
+      }
       const sInp = $('#dish-search', sheet);
       sInp.value = '';
       $('#dish-results', sheet).hidden = true;
       return renderNutr();
     }
     case 'dish-amt': {
-      const x = F.d.dishes[Number(btn.closest('.dish-row').dataset.i)];
-      x.amt = Math.max(0.5, Math.min(10, (Number(x.amt) || 1) + n));
+      const i = Number(btn.closest('.dish-row').dataset.i);
+      const x = F.d.dishes[i];
+      if (x.ing) F.d.dishes[i] = N.stepExtra(x, n > 0 ? 1 : -1);
+      else x.amt = Math.max(0.5, Math.min(10, (Number(x.amt) || 1) + n));
       return renderNutr();
     }
     case 'dish-del':
@@ -2512,7 +2709,40 @@ document.addEventListener('click', async (e) => {
       const sz = T.parseSize(btn.dataset.size);
       const old = S.foods().find((x) => x.name === btn.dataset.name);
       F.foodNew = old ? { ...old } : { name: btn.dataset.name, per: sz && sz.kind === 'ea' ? 'ea' : '100g', kcal: '', c: '', p: '', f: '' };
+      F.foodNew.addAfter = btn.dataset.add === '1';
+      if (btn.dataset.add === '1') {
+        $('#dish-search', sheet).value = '';
+        $('#dish-results', sheet).hidden = true;
+      }
       return renderFoodNew();
+    }
+    case 'food-online': {
+      const x = F.foodNew;
+      const box = $('#online-results', sheet);
+      if (!x || !box) return;
+      box.hidden = false;
+      box.innerHTML = '<li class="hint empty">찾는 중…</li>';
+      try {
+        const list = await N.searchOnline(x.name);
+        F.online = list;
+        box.innerHTML = list.length
+          ? list
+              .map(
+                (o, i) => `<li><button type="button" class="pick" data-action="food-online-pick" data-i="${i}"><span class="nm">${esc(o.name)}${o.brand ? ` <small>${esc(o.brand)}</small>` : ''}</span><small>100g당</small><span class="num">${fmt(o.kcal)}kcal</span></button></li>`,
+              )
+              .join('')
+          : '<li class="hint empty">온라인에서도 못 찾았어요. 영어 이름으로 찾거나 직접 적어 주세요.</li>';
+      } catch (err) {
+        box.innerHTML = `<li class="hint empty">${esc(err.message || '온라인 검색에 실패했어요')}. 인터넷 연결을 확인해 주세요.</li>`;
+      }
+      return;
+    }
+    case 'food-online-pick': {
+      const o = F.online && F.online[Number(btn.dataset.i)];
+      if (!o || !F.foodNew) return;
+      Object.assign(F.foodNew, { per: '100g', kcal: o.kcal, c: o.c, p: o.p, f: o.f });
+      renderFoodNew();
+      return toast('100g당 값으로 채웠어요. 확인하고 저장해 주세요');
     }
     case 'food-per':
       F.foodNew.per = btn.dataset.val;
@@ -2525,6 +2755,8 @@ document.addEventListener('click', async (e) => {
       if (!x || !(Number(x.kcal) > 0)) return toast('열량(kcal)을 적어 주세요');
       const old = S.foods().find((f) => f.name === x.name);
       S.upsert('foods', { ...(old ? { id: old.id, createdAt: old.createdAt } : {}), name: x.name, per: x.per, kcal: Number(x.kcal), c: Number(x.c) || 0, p: Number(x.p) || 0, f: Number(x.f) || 0 });
+      // 찾기에서 바로 적은 거면 이 끼니에도 더해요
+      if (x.addAfter && F.d.dishes && !F.d.dishes.some((y) => y.name === x.name)) F.d.dishes.push({ name: x.name, ing: true, ...(x.per === 'ea' ? { n: 1 } : { g: 100 }) });
       F.foodNew = null;
       renderFoodNew();
       refreshForm();
@@ -2555,8 +2787,10 @@ document.addEventListener('click', async (e) => {
       }
       return toast(n ? `${n}개 끼니의 영양을 계산했어요` : '새로 계산할 끼니가 없어요');
     }
-    case 'edit-purchase':
-      return openPurchase(btn.dataset.id);
+    case 'edit-purchase': {
+      const p = S.getPurchase(btn.dataset.id);
+      return p && p.stock ? openStock(p.id) : openPurchase(btn.dataset.id);
+    }
     case 'close':
       return closeSheet();
     case 'day':
@@ -2613,7 +2847,7 @@ document.addEventListener('click', async (e) => {
     case 'add-item':
       F.d.items.push({ name: '', size: '', price: 0 });
       renderItemList();
-      refreshPurchase();
+      refreshForm();
       return $$('#item-list [data-item="name"]', sheet).pop().focus();
     case 'paste-scan':
       return pasteFromClipboard();
@@ -2654,6 +2888,30 @@ document.addEventListener('click', async (e) => {
       Sync.schedule(500);
       return openProfiles();
     }
+    case 'tab-move': {
+      S.setSettings({ ordersOrder: PL.moveKey(orderTabs().map(([k]) => k), btn.dataset.k, n) });
+      render();
+      // 다시 그린 뒤에도 같은 버튼에 포커스를 둬서 연달아 옮길 수 있게 해요
+      const again = $(`[data-action="tab-move"][data-k="${btn.dataset.k}"][data-n="${n}"]`);
+      if (again && !again.disabled) again.focus();
+      return;
+    }
+    case 'tab-order-reset':
+      S.setSettings({ ordersOrder: undefined }); // 저장할 때 빠져요
+      return render();
+    case 'home-todo-fold':
+      S.setSettings({ homeTodoFolded: !S.getSettings().homeTodoFolded });
+      return render();
+    case 'todo-fold-all': {
+      const open = btn.dataset.val === '1';
+      S.setSettings({ todoFold: Object.fromEntries(Object.keys(TODO_OPEN_DEFAULT).map((k) => [k, open])) });
+      return render();
+    }
+    case 'goto-todo':
+      e.preventDefault();
+      state.ordersTab = 'todo';
+      location.hash = '#orders';
+      return render();
     case 'goto-pantry':
       state.ordersTab = 'pantry';
       location.hash = '#orders';
@@ -2729,8 +2987,9 @@ document.addEventListener('click', async (e) => {
       return toast('다시 열었어요');
     }
     case 'orders-tab':
-      state.ordersTab = btn.dataset.val;
-      return render();
+      return switchOrdersTab(btn.dataset.val);
+    case 'lot-detail':
+      return openLot(btn.dataset.pid, btn.dataset.i);
     case 'pantry-pref': {
       S.setSettings({ pantry: { ...pantryPrefs(), [btn.dataset.k]: btn.dataset.val } });
       return render();
@@ -2777,7 +3036,7 @@ document.addEventListener('click', async (e) => {
     case 'del-item':
       F.d.items.splice(Number(btn.closest('.item-row').dataset.i), 1);
       renderItemList();
-      return refreshPurchase();
+      return refreshForm();
     case 'delete': {
       const { kind, d } = F;
       const list = { meal: 'meals', batch: 'batches', workout: 'workouts', todo: 'todos' }[kind] || 'purchases';
@@ -2940,6 +3199,80 @@ view.addEventListener('change', async (e) => {
     el.value = '';
   }
 });
+
+// 준비할 일 묶음을 접거나 펼치면 기억해 둬요
+view.addEventListener(
+  'toggle',
+  (e) => {
+    const d = e.target;
+    if (!d.matches || !d.matches('details[data-fold]')) return;
+    const key = d.dataset.fold;
+    if (isOpen(key) === d.open) return;
+    S.setSettings({ todoFold: { ...todoFold(), [key]: d.open } });
+    const all = $('[data-action="todo-fold-all"]');
+    if (all) {
+      const ds = $$('details[data-fold]', view);
+      const allOpen = ds.every((x) => x.open);
+      all.dataset.val = allOpen ? '0' : '1';
+      all.textContent = allOpen ? '모두 접기' : '모두 펼치기';
+    }
+  },
+  true,
+);
+
+// ---------- 내역 탭 넘기기 ----------
+// 탭을 바꾸면 새 탭 내용이 넘긴 방향에서 살짝 밀려 들어와요
+function switchOrdersTab(key, dir = 0) {
+  const keys = orderTabs().map(([k]) => k);
+  const now = curOrdersTab();
+  if (!keys.includes(key) || key === now) return;
+  if (!dir) dir = keys.indexOf(key) > keys.indexOf(now) ? 1 : -1;
+  state.ordersTab = key;
+  render();
+  const body = $('#tab-body');
+  if (body && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    body.classList.add(dir > 0 ? 'slide-from-right' : 'slide-from-left');
+    body.addEventListener('animationend', () => body.classList.remove('slide-from-right', 'slide-from-left'), { once: true });
+  }
+  // 탭 줄이 화면 위로 지나갔으면 탭 줄이 보이게 올려 줘요
+  const bar = $('.tabs3');
+  if (bar && bar.getBoundingClientRect().top < 0) bar.scrollIntoView({ block: 'start' });
+}
+
+// 옆으로 밀기: 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 이전 탭.
+// 가로로 넘기는 줄(칩 목록·차트)이나 입력칸에서 시작했거나, 화면 가장자리(뒤로 가기 제스처)에서 시작하면 무시해요.
+const NO_SWIPE = 'input, select, textarea, .scroll-line, .chart, .pantry-tools, [data-no-swipe]';
+let swipe = null;
+view.addEventListener(
+  'touchstart',
+  (e) => {
+    swipe = null;
+    if (currentView() !== 'orders' || e.touches.length !== 1 || sheet.open) return;
+    const t = e.touches[0];
+    if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
+    if (e.target.closest(NO_SWIPE)) return;
+    swipe = { x: t.clientX, y: t.clientY, at: Date.now() };
+  },
+  { passive: true },
+);
+view.addEventListener(
+  'touchend',
+  (e) => {
+    if (!swipe) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - swipe.x;
+    const dy = t.clientY - swipe.y;
+    const fast = Date.now() - swipe.at < 700;
+    swipe = null;
+    if (!fast || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const keys = orderTabs().map(([k]) => k);
+    const i = Math.max(0, keys.indexOf(curOrdersTab()));
+    const next = keys[i + (dx < 0 ? 1 : -1)];
+    if (next) switchOrdersTab(next, dx < 0 ? 1 : -1);
+  },
+  { passive: true },
+);
+view.addEventListener('touchcancel', () => (swipe = null), { passive: true });
 
 // ---------- 데이터 변경 · 동기화 ----------
 const FULL_MSG = '저장 공간이 가득 차 이 기기에 저장하지 못했어요. 설정 › 데이터에서 백업해 주세요.';

@@ -72,6 +72,89 @@ export function suggestDishes(menu, limit = 4) {
     .map((x) => x[1]);
 }
 
+/**
+ * 음식·재료·가공식품·내가 적은 영양 정보를 함께 찾아요 (끼니 기록의 '음식 찾아 더하기').
+ * 이름이 검색어로 시작하는 것을 먼저, 그다음 이름 안에 들어 있는 것.
+ * @returns {Array<{kind: 'dish'|'ing', name, unit, kcal, product?, custom?}>}
+ */
+export function searchFoods(text, limit = 12) {
+  const q = norm(text);
+  if (!q) return [];
+  // 다른 이름으로 찾았으면 그 이름을 보여 줘요 ('올리브' → 올리브유, 표에서는 식용유와 같은 값)
+  const match = (names) => {
+    for (const [r, ok] of [
+      [0, (k) => k === q],
+      [1, (k) => k.startsWith(q)],
+      [2, (k) => k.includes(q)],
+    ]) {
+      const hit = names.find((n) => ok(norm(n)));
+      if (hit) return { r, shown: hit };
+    }
+    return null;
+  };
+  const out = [];
+  const seen = new Set();
+  for (const d of DISHES) {
+    const m = match([d.name, ...d.alias]);
+    if (m) out.push({ r: m.r, kind: 'dish', name: d.name, unit: `1${d.unit}`, kcal: d.kcal });
+  }
+  for (const f of foods()) {
+    const m = match([f.name]);
+    if (m && !seen.has(norm(f.name))) {
+      seen.add(norm(f.name));
+      out.push({ r: m.r, kind: 'ing', name: f.name, custom: true, ...portionInfo({ ...f, kind: 'custom' }) });
+    }
+  }
+  for (const f of INGREDIENTS) {
+    const m = match([f.name, ...f.alias]);
+    if (!m || seen.has(norm(m.shown)) || out.some((x) => x.kind === 'dish' && x.name === m.shown)) continue;
+    seen.add(norm(m.shown));
+    out.push({ r: m.r, kind: 'ing', name: m.shown, product: !!f.product, ...portionInfo(f) });
+  }
+  return out
+    .sort((a, b) => a.r - b.r || (a.kind === b.kind ? 0 : a.kind === 'dish' ? -1 : 1))
+    .slice(0, limit)
+    .map(({ r, ...x }) => x);
+}
+
+/** 재료를 음식처럼 더할 때 처음 넣을 양: 포장·1개 무게가 있으면 1개, 기름·견과처럼 진한 건 10g, 나머지는 100g */
+export function defaultPortion(food) {
+  if (food.kind === 'custom') return food.per === 'ea' ? { n: 1 } : { g: 100 };
+  if (food.ea) return { g: food.ea };
+  return { g: Number(food.kcal) >= 500 ? 10 : 100 };
+}
+function portionInfo(food) {
+  const p = defaultPortion(food);
+  if (p.n) return { unit: '1개', kcal: Number(food.kcal) || 0 };
+  return { unit: food.ea ? `1개(${food.ea}g)` : `${p.g}g`, kcal: Math.round(((Number(food.kcal) || 0) * p.g) / 100) };
+}
+
+/** 더한 재료 한 줄({name, ing: true, g} 또는 {n})의 영양. 표에 없으면 null */
+export function extraNutr(x) {
+  const food = findFood(x.name);
+  if (!food) return null;
+  if (food.kind === 'custom' && food.per === 'ea') return addN(ZERO(), food, Number(x.n) || 1);
+  if (food.kind === 'custom' && x.n) return null;
+  return addN(ZERO(), food, (Number(x.g) || 0) / 100);
+}
+
+/** 더한 재료의 양 글자: 150g, 2개 */
+export function extraAmount(x) {
+  const food = findFood(x.name);
+  if (x.n) return `${x.n}개`;
+  if (food && food.ea && Number(x.g) % food.ea === 0) return `${Number(x.g) / food.ea}개`;
+  return `${Math.round(Number(x.g) || 0)}g`;
+}
+
+/** 더한 재료의 양 바꾸기: 개수로 셀 수 있으면 1개씩, 적은 양은 5g, 많은 양은 50g씩 */
+export function stepExtra(x, dir) {
+  const food = findFood(x.name);
+  if (x.n) return { ...x, n: Math.max(1, Math.min(20, (Number(x.n) || 1) + dir)) };
+  const g = Number(x.g) || 0;
+  const step = food && food.ea && g % food.ea === 0 ? food.ea : g < 50 || (g === 50 && dir < 0) ? 5 : 50;
+  return { ...x, g: Math.max(5, Math.min(2000, g + dir * step)) };
+}
+
 export function searchDishes(text, limit = 8) {
   const q = norm(text);
   if (!q) return [];
@@ -126,6 +209,13 @@ export function mealNutr(d) {
       n = addN(ZERO(), b.nutr, 1 / Math.max(1, Number(b.servings) || 1));
       src = 'batch';
     }
+    // 곁들여 먹은 재료도 더해요
+    const r = ingredientsNutr(d.ingredients);
+    unknown = r.unknown;
+    if (r.n) {
+      n = addN(n || ZERO(), r.n);
+      src = src || 'ing';
+    }
   } else if (d.type === 'home') {
     const r = ingredientsNutr(d.ingredients);
     unknown = r.unknown;
@@ -135,6 +225,13 @@ export function mealNutr(d) {
     }
   }
   for (const x of d.dishes || []) {
+    if (x.ing) {
+      const e = extraNutr(x);
+      if (!e) continue;
+      n = addN(n || ZERO(), e);
+      src = src || 'dish';
+      continue;
+    }
     const dish = getDish(x.name);
     if (!dish) continue;
     n = addN(n || ZERO(), dish, Number(x.amt) || 1);
@@ -445,4 +542,33 @@ export function rangeHealth(start, end) {
   }
   const n = days.size;
   return { avg: n ? roundN({ kcal: tot.kcal / n, c: tot.c / n, p: tot.p / n, f: tot.f / n }) : null, days: n, min, count, kcal };
+}
+
+// ---- 온라인 가공식품 찾기 (Open Food Facts, 무료 공개 DB) ----
+// 검색어만 보내요. 해외 제품이 대부분이라 한국 제품은 영어 이름으로 찾으면 더 잘 나와요.
+const OFF_URL = 'https://search.openfoodfacts.org/search';
+export async function searchOnline(text, limit = 8) {
+  const q = String(text || '').trim();
+  if (!q) return [];
+  const url = `${OFF_URL}?q=${encodeURIComponent(q)}&page_size=${limit}&fields=product_name,product_name_ko,brands,nutriments,quantity`;
+  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`온라인 검색에 실패했어요 (${res.status})`);
+  const data = await res.json();
+  return (data.hits || data.products || [])
+    .map((h) => {
+      const n = h.nutriments || {};
+      const kcal = Number(n['energy-kcal_100g'] ?? (n['energy_100g'] ? n['energy_100g'] / 4.184 : NaN));
+      const name = String(h.product_name_ko || h.product_name || '').trim();
+      const brand = Array.isArray(h.brands) ? h.brands.join(', ') : String(h.brands || '');
+      return {
+        name,
+        brand: brand.replace(/^xx:/, '').replace(/-/g, ' '),
+        quantity: String(h.quantity || ''),
+        kcal: Math.round(kcal),
+        c: r1(n.carbohydrates_100g),
+        p: r1(n.proteins_100g),
+        f: r1(n.fat_100g),
+      };
+    })
+    .filter((x) => x.name && Number.isFinite(x.kcal) && x.kcal >= 0);
 }

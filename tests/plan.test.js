@@ -99,3 +99,25 @@ test('조사: 받침에 따라 로/으로', () => {
   assert.equal(PL.withRo('쌀'), '쌀로');
   assert.equal(PL.withRo('Spam'), 'Spam(으)로');
 });
+
+test('탭 순서: 저장한 순서를 쓰고, 모르는 키는 빼고, 새 탭은 뒤에 붙여요', () => {
+  const def = ['todo', 'pantry', 'list', 'price'];
+  assert.deepEqual(PL.applyOrder(def, undefined), def);
+  assert.deepEqual(PL.applyOrder(def, ['price', 'list']), ['price', 'list', 'todo', 'pantry']);
+  assert.deepEqual(PL.applyOrder(def, ['old', 'list', 'list']), ['list', 'todo', 'pantry', 'price']);
+});
+
+test('탭 옮기기: 한 칸씩, 끝을 넘지 않아요', () => {
+  const l = ['a', 'b', 'c'];
+  assert.deepEqual(PL.moveKey(l, 'c', -1), ['a', 'c', 'b']);
+  assert.deepEqual(PL.moveKey(l, 'a', -1), ['a', 'b', 'c']);
+  assert.deepEqual(PL.moveKey(l, 'a', 1), ['b', 'a', 'c']);
+  assert.deepEqual(PL.moveKey(l, 'x', 1), ['a', 'b', 'c']);
+  assert.deepEqual(l, ['a', 'b', 'c']);
+});
+
+test('설정에서 값을 undefined로 주면 지워져요 (탭 순서 기본값으로 되돌리기)', () => {
+  S.setSettings({ ordersOrder: ['list'] });
+  S.setSettings({ ordersOrder: undefined });
+  assert.equal('ordersOrder' in S.getSettings(), false);
+});
