@@ -5,6 +5,7 @@ import * as Sync from './sync.js';
 import { drawWeekCard, ensureFonts } from './card.js';
 import * as N from './nutrition.js';
 import * as PL from './plan.js';
+import * as DS from './design.js';
 
 // ---------- 공통 도구 ----------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -70,9 +71,22 @@ function finishUndo() {
   undoExpire = null;
   if (fn) fn();
 }
+function toastEl() {
+  // 혹시 알림 칸이 사라졌으면 다시 만들어요 (알림 하나 때문에 저장 흐름이 멈추지 않게)
+  let t = document.getElementById('toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'toast';
+    t.className = 'toast';
+    t.setAttribute('role', 'status');
+    t.setAttribute('aria-live', 'polite');
+    document.body.appendChild(t);
+  }
+  return t;
+}
 function toast(msg, ms = 2600) {
   finishUndo();
-  const t = $('#toast');
+  const t = toastEl();
   t.classList.remove('has-undo');
   // 입력 시트가 열려 있으면 시트 위에 보이도록 옮겨 줍니다
   const host = document.getElementById('sheet').open ? document.getElementById('sheet') : document.body;
@@ -86,7 +100,7 @@ function toast(msg, ms = 2600) {
 // 삭제한 뒤 잠깐 '되돌리기' 버튼을 보여 줍니다. 시간이 지나거나 다른 알림이 뜨면 onExpire를 실행해요.
 function undoToast(msg, onUndo, onExpire) {
   toast(msg, 6000);
-  const t = $('#toast');
+  const t = toastEl();
   t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-undo">되돌리기</button>`;
   t.classList.add('has-undo');
   undoFn = onUndo;
@@ -97,13 +111,14 @@ function undoToast(msg, onUndo, onExpire) {
     finishUndo();
   }, 6000);
 }
-document.getElementById('toast').addEventListener('click', (e) => {
-  if (!e.target.closest('.toast-undo') || !undoFn) return;
+// 알림 칸이 다시 만들어져도 되돌리기 버튼이 동작하게 문서 전체에서 받아요
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#toast .toast-undo') || !undoFn) return;
   const fn = undoFn;
   undoFn = null;
   undoExpire = null;
   clearTimeout(toastTimer);
-  e.currentTarget.classList.remove('show', 'has-undo');
+  toastEl().classList.remove('show', 'has-undo');
   fn();
 });
 
@@ -240,24 +255,20 @@ function renderHome() {
   const ms = T.mealStats(list);
   const dayWord = isToday ? '오늘' : '이날';
   const wsToday = N.workoutsOn(d);
+  const c = { d, t, isToday, month, budget, sp, pct, isCurMonth, dayNo, left, remain, list, ms, dayWord, wsToday };
 
   let foot = '';
   if (!budget) foot = `<a class="sub foot" href="#settings/budget">설정에서 한 달 예산을 정하면 남은 금액을 알려 드려요 ›</a>`;
   else if (isCurMonth && remain > 0) foot = `<p class="sub foot">남은 ${left}일 동안 하루 약 <b class="num">${won(remain / left)}</b> 쓸 수 있어요</p>`;
   else if (isCurMonth && remain <= 0) foot = `<p class="sub foot">이번 달 예산을 넘었어요. 남은 기간은 집밥 위주로 가 볼까요?</p>`;
+  c.foot = foot;
 
+  const dz = DS.design();
+  if (dz === 'a') return homeA(c);
+  if (dz === 'b') return homeB(c);
+  if (dz === 'c') return homeC(c);
   return `
-  <header class="top">
-    <div>
-      <p class="eyebrow">${T.dayLabel(d)}${isToday ? '' : ` · <button class="inline-link" data-action="today">오늘로</button>`}</p>
-      <h1>${dayWord}의 식비</h1>
-    </div>
-    <div class="top-actions">
-      <button class="icon-btn plain" data-action="day" data-n="-1" aria-label="이전 날">${svg(P.left, 18, 2)}</button>
-      <button class="icon-btn plain" data-action="day" data-n="1" aria-label="다음 날" ${isToday ? 'disabled' : ''}>${svg(P.right, 18, 2)}</button>
-      ${gearBtn()}
-    </div>
-  </header>
+  ${homeHeader(c)}
 
   <section class="dark" aria-label="${T.monthLabel(month)} 예산">
     <div class="row sub"><span>${T.monthLabel(month)} 지출 · 결제 기준</span><span>예산 <span class="num">${won(budget)}</span></span></div>
@@ -270,23 +281,194 @@ function renderHome() {
     ${foot}
   </section>
 
-  <section class="sec">
-    <div class="section-h"><h2>${dayWord} 먹은 것${ms.count ? ` <small class="muted num">${won(ms.total)}</small>` : ''}</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
-    ${
-      list.length
-        ? `<ul class="list">${list.map(mealItem).join('')}</ul>`
-        : `<div class="empty">아직 기록이 없어요.<br>사진 한 장과 금액만 남겨도 충분해요.<div><button class="btn" data-action="add-meal">${svg(P.plus, 18, 2.2)}끼니 기록하기</button></div></div>`
-    }
-  </section>
+  ${homeMeals(c)}
 
   ${healthCard(d, dayWord, isToday)}
   ${oldPantryNote()}
   ${homeTodos()}
 
-  <section class="sec">
-    <div class="section-h"><h2>${dayWord} 운동</h2><button class="link-btn" data-action="add-workout">+ 운동 기록</button></div>
-    ${wsToday.length ? `<ul class="list">${wsToday.map(workoutItem).join('')}</ul>` : `<p class="hint">기록한 운동이 없어요.</p>`}
+  ${homeWorkouts(c)}`;
+}
+
+function homeHeader(c, title) {
+  return `<header class="top">
+    <div>
+      <p class="eyebrow">${T.dayLabel(c.d)}${c.isToday ? '' : ` · <button class="inline-link" data-action="today">오늘로</button>`}</p>
+      <h1>${title || `${c.dayWord}의 식비`}</h1>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn plain" data-action="day" data-n="-1" aria-label="이전 날">${svg(P.left, 18, 2)}</button>
+      <button class="icon-btn plain" data-action="day" data-n="1" aria-label="다음 날" ${c.isToday ? 'disabled' : ''}>${svg(P.right, 18, 2)}</button>
+      ${gearBtn()}
+    </div>
+  </header>`;
+}
+function homeMeals(c) {
+  return `<section class="sec">
+    <div class="section-h"><h2>${c.dayWord} 먹은 것${c.ms.count ? ` <small class="muted num">${won(c.ms.total)}</small>` : ''}</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
+    ${
+      c.list.length
+        ? `<ul class="list">${c.list.map(mealItem).join('')}</ul>`
+        : `<div class="empty">아직 기록이 없어요.<br>사진 한 장과 금액만 남겨도 충분해요.<div><button class="btn" data-action="add-meal">${svg(P.plus, 18, 2.2)}끼니 기록하기</button></div></div>`
+    }
   </section>`;
+}
+function homeWorkouts(c) {
+  return `<section class="sec">
+    <div class="section-h"><h2>${c.dayWord} 운동</h2><button class="link-btn" data-action="add-workout">+ 운동 기록</button></div>
+    ${c.wsToday.length ? `<ul class="list">${c.wsToday.map(workoutItem).join('')}</ul>` : `<p class="hint">기록한 운동이 없어요.</p>`}
+  </section>`;
+}
+
+// ---------- 시안 A: 차분한 대시보드 ----------
+// 지난달 같은 날까지와 비교하는 칩, 최근 4달 막대
+function compareChip(cmp) {
+  if (!cmp.before && !cmp.cur) return '';
+  if (!cmp.before) return `<span class="delta">지난달 기록 없음</span>`;
+  const more = cmp.diff > 0;
+  return `<span class="delta ${more ? 'up' : ''}">지난달보다 ${won(Math.abs(cmp.diff))} ${more ? '더 썼어요' : '적어요'}</span>`;
+}
+function monthBars(months, curMonth) {
+  const max = Math.max(...months.map((x) => x.total), 1);
+  return `<div class="mbars">${months
+    .map((x) => `<div class="mb ${x.month === curMonth ? 'now' : ''}"><i style="height:${Math.max(4, Math.round((x.total / max) * 100))}%"></i><span>${T.monthLabel(x.month)}</span></div>`)
+    .join('')}</div>`;
+}
+function homeA(c) {
+  const cmp = DS.monthCompare(c.isCurMonth ? c.t : `${c.month}-${String(T.daysInMonth(c.month)).padStart(2, '0')}`);
+  return `
+  ${homeHeader(c)}
+  <section class="card calm-budget" aria-label="${T.monthLabel(c.month)} 예산">
+    <div class="row"><span class="muted small">${T.monthLabel(c.month)} 식비</span>${c.isCurMonth ? compareChip(cmp) : ''}</div>
+    <div class="big num">${won(c.sp.total)}</div>
+    <div class="bar light"><i class="${c.pct > 1 ? 'over' : ''}" style="width:${Math.min(100, c.pct * 100)}%"></i></div>
+    <div class="row small"><span class="muted">${c.budget ? `예산 ${won(c.budget)}의 ${Math.round(c.pct * 100)}%` : '예산 미설정'}</span>${
+      c.budget && c.isCurMonth && c.remain > 0 ? `<span>하루 <b class="num">${won(c.remain / c.left)}</b></span>` : c.budget && c.remain <= 0 ? '<span class="warn">예산 초과</span>' : ''
+    }</div>
+    ${monthBars(DS.monthTotals(c.month, 4), c.month)}
+  </section>
+  <div class="grid3">
+    <div class="stat"><div class="k">${c.dayWord} 식비</div><div class="v num">${won(c.ms.total)}</div></div>
+    <div class="stat"><div class="k">집밥 비율</div><div class="v num">${c.ms.count ? Math.round(c.ms.homeRatio * 100) + '%' : '–'}</div></div>
+    <div class="stat"><div class="k">1끼 평균</div><div class="v num">${c.ms.count ? won(c.ms.avg) : '–'}</div></div>
+  </div>
+  ${homeMeals(c)}
+  ${healthCard(c.d, c.dayWord, c.isToday)}
+  ${oldPantryNote()}
+  ${homeTodos()}
+  ${homeWorkouts(c)}`;
+}
+
+// 리포트 위쪽: 지난달 같은 날까지 비교, 3개월 흐름, 늘고 있는 분류
+function reportCompareA(month) {
+  const t = T.today();
+  const cur = month === t.slice(0, 7);
+  const ref = cur ? t : `${month}-${String(T.daysInMonth(month)).padStart(2, '0')}`;
+  const cmp = DS.monthCompare(ref);
+  const deltas = DS.catDeltas(ref).slice(0, 4);
+  return `<section class="card calm-budget">
+    <div class="row"><h2 class="h-sm">지난달과 비교</h2>${compareChip(cmp)}</div>
+    <p class="muted small m0">${T.monthLabel(month)} ${cur ? '지금까지' : '전체'} <b class="num ink">${won(cmp.cur)}</b> · ${T.monthLabel(cmp.prev)} 같은 날짜까지 <b class="num ink">${won(cmp.before)}</b></p>
+    ${monthBars(DS.monthTotals(month, 3), month)}
+    ${
+      deltas.length
+        ? `<div class="deltas"><b class="small">지난달보다 늘거나 줄어든 분류</b>${deltas
+            .map((x) => `<div class="row small"><span><span class="dot" style="background:${CATS[x.cat].color}"></span> ${CATS[x.cat].label}</span><span class="delta ${x.diff > 0 ? 'up' : ''}">${x.diff > 0 ? '+' : '−'}${won(Math.abs(x.diff))}</span></div>`)
+            .join('')}</div>`
+        : ''
+    }
+  </section>`;
+}
+
+// ---------- 시안 B: 빠른 기록 타임라인 ----------
+function homeB(c) {
+  const t = N.target();
+  const day = N.dayNutr(c.d);
+  const events = [
+    ...c.list.map((m) => ({ time: DS.mealTime(m), kind: 'meal', m })),
+    ...c.wsToday.map((w) => ({ time: /^\d{2}:\d{2}$/.test(w.time || '') ? w.time : '19:00', kind: 'wk', w })),
+  ].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  const quick = (state.quick = DS.quickMeals(c.t));
+  const pills = [
+    `식비 <b class="num">${won(c.ms.total)}</b>`,
+    day.n && day.n.kcal ? `<b class="num">${fmt(day.n.kcal)}</b>${t ? ` / ${fmt(t.kcal)}` : ''}kcal` : '',
+    t && day.n ? `단백질 <b class="num">${Math.round(day.n.p)}</b>/${Math.round(t.p)}g` : '',
+    c.budget && c.isCurMonth && c.remain > 0 ? `하루 예산 <b class="num">${won(c.remain / c.left)}</b>` : '',
+  ].filter(Boolean);
+  return `
+  ${homeHeader(c, c.isToday ? '오늘' : T.dayLabel(c.d).split(' ').slice(0, 2).join(' '))}
+  <div class="sumline">${pills.map((x) => `<span class="spill">${x}</span>`).join('')}</div>
+  <section class="timeline" aria-label="${c.dayWord} 시간순 기록">
+    ${events
+      .map((e) =>
+        e.kind === 'meal'
+          ? `<button class="ev" data-action="edit-meal" data-id="${esc(e.m.id)}"><span class="t num">${e.time}</span><span class="thumb" ${
+              e.m.photo && safeId(e.m.photo) ? `data-photo="${esc(e.m.photo)}"` : ''
+            }>${svg(P.camera, 16)}</span><span class="grow"><b>${esc(e.m.menu || (TYPES[e.m.type] || TYPES.home).label)}</b><small>${esc(e.m.meal)} · ${(TYPES[e.m.type] || TYPES.home).label} · ${won(e.m.cost)}</small></span><span class="k num">${e.m.nutr ? fmt(e.m.nutr.kcal) : '–'}</span></button>`
+          : `<button class="ev wk" data-action="edit-workout" data-id="${esc(e.w.id)}"><span class="t num">${e.time}</span><span class="thumb wk">${svg(P.pulse, 16)}</span><span class="grow"><b>${esc(N.workoutName(e.w))} ${Number(e.w.min) || 0}분</b><small>운동</small></span><span class="k num">${N.burned(e.w) ? `−${fmt(N.burned(e.w))}` : '–'}</span></button>`,
+      )
+      .join('')}
+    ${c.isToday ? `<button class="ev ghost" data-action="add-meal"><span class="t num">지금</span><span class="grow">${esc(guessMeal())} 기록하기</span><span class="k">＋</span></button>` : ''}
+  </section>
+  ${healthCard(c.d, c.dayWord, c.isToday)}
+  ${oldPantryNote()}
+  ${homeTodos()}
+  <div class="dock-space" aria-hidden="true"></div>
+  <div class="quick-dock" role="region" aria-label="빠른 기록">
+    <span class="dock-h">빠른 기록 · 누르면 바로 저장돼요</span>
+    ${
+      quick.length
+        ? `<div class="dock-chips">${quick
+            .map((m, i) => `<button class="dchip" data-action="quick-meal" data-i="${i}">+ ${esc(m.menu)}<small>${m.nutr ? ` ${fmt(m.nutr.kcal)}kcal` : ''}</small></button>`)
+            .join('')}</div>`
+        : '<span class="dock-h">끼니를 몇 번 기록하면 자주 먹는 메뉴가 여기에 모여요</span>'
+    }
+    <button class="dock-in" data-action="add-meal-menu"><span>무엇을 먹었나요? (예: 김치찌개 백반)</span>${svg(P.camera, 18)}</button>
+  </div>`;
+}
+
+// ---------- 시안 C: 사진·아이콘 일기 ----------
+function homeC(c) {
+  const ws = T.weekStart(c.d);
+  const days = Array.from({ length: 7 }, (_, i) => T.addDays(ws, i));
+  const week = days.flatMap((x) => T.mealsOn(x));
+  const wst = T.mealStats(week);
+  const ratio = wst.homeAvg ? wst.deliveryAvg / wst.homeAvg : 0;
+  const tile = (m) => {
+    const ty = TYPES[m.type] || TYPES.home;
+    return `<button class="ptile" data-action="edit-meal" data-id="${esc(m.id)}">
+      <span class="pimg" ${m.photo && safeId(m.photo) ? `data-photo="${esc(m.photo)}"` : ''} style="--pbg:${ty.bg};--pfg:${ty.fg}"><em>${esc(m.meal)} · ${ty.label}</em></span>
+      <span class="pcap"><b>${esc(m.menu || ty.label)}</b><small class="num">${won(m.cost)}${m.nutr ? ` · ${fmt(m.nutr.kcal)}kcal` : ''}</small></span>
+    </button>`;
+  };
+  return `
+  <header class="top">
+    <div><p class="eyebrow">${T.dayLabel(c.d)}${c.isToday ? '' : ` · <button class="inline-link" data-action="today">오늘로</button>`}</p><h1>${c.isToday ? '오늘 뭐 먹었지?' : `${T.dayLabel(c.d).split(' ').slice(0, 2).join(' ')}에 먹은 것`}</h1></div>
+    <div class="top-actions">
+      <button class="icon-btn plain" data-action="day" data-n="-7" aria-label="지난주">${svg(P.left, 18, 2)}</button>
+      <button class="icon-btn plain" data-action="day" data-n="7" aria-label="다음 주" ${T.addDays(c.d, 7) > c.t ? 'disabled' : ''}>${svg(P.right, 18, 2)}</button>
+      ${gearBtn()}
+    </div>
+  </header>
+  <div class="daystrip" role="group" aria-label="이번 주">${days
+    .map((x) => {
+      const dt = T.parse(x);
+      const has = T.mealsOn(x).length;
+      return `<button class="dday ${x === c.d ? 'on' : ''}" data-action="goto-day" data-date="${x}" ${x > c.t ? 'disabled' : ''}>${T.DOW[dt.getDay()]}<b>${dt.getDate()}</b><i class="${has ? 'has' : ''}"></i></button>`;
+    })
+    .join('')}</div>
+  <div class="pgrid">
+    ${c.list.map(tile).join('')}
+    <button class="ptile add" data-action="add-meal"><span>＋</span>${c.list.length ? '하나 더 기록' : `${esc(guessMeal())} 기록하기`}</button>
+  </div>
+  <section class="mood" aria-label="이번 주 요약">
+    <div><span class="small">이번 주 식비</span><b class="num">${won(wst.total)}</b></div>
+    <div class="r small">집밥 ${wst.homeCount}끼 · 배달 ${wst.deliveryCount}번${ratio ? `<br>배달 1번 = 집밥 ${ratio >= 1.5 ? Math.round(ratio) : ratio.toFixed(1)}끼` : ''}</div>
+  </section>
+  ${healthCard(c.d, c.dayWord, c.isToday)}
+  ${oldPantryNote()}
+  ${homeTodos()}
+  ${homeWorkouts(c)}`;
 }
 
 // 이번 주 먹은 식비 막대: 리포트 화면에서 보여 줘요 (홈은 오늘 기록을 먼저 보이게)
@@ -806,6 +988,7 @@ function lotTile(l) {
 }
 
 function renderPantry() {
+  if (DS.design() === 'c') return pantryC();
   const all = T.pantry();
   if (!all.length)
     return `${batchSection()}<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
@@ -838,6 +1021,43 @@ function renderPantry() {
   ${lots.length ? list : `<p class="hint center">조건에 맞는 재료가 없어요.</p>`}`;
 }
 
+/** 구매 기록의 품목 하나에 보관 장소·유통기한 같은 값을 적어요 */
+function setLotField(pid, i, patch) {
+  const p = S.getPurchase(pid);
+  const k = Number(i);
+  if (!p || !p.items || !p.items[k]) return;
+  S.upsert('purchases', { ...p, items: p.items.map((it, j) => (j === k ? { ...it, ...patch } : it)) });
+}
+
+// ---------- 시안 C: 냉장고를 보관 장소별 아이콘 격자로, 유통기한 순으로 ----------
+function pantryC() {
+  const all = T.pantry().map((l) => ({ ...l, keep: DS.lotKeep(l) }));
+  const loc = state.pantryLoc || 'fridge';
+  const counts = Object.fromEntries(DS.LOCS.map(([k]) => [k, all.filter((l) => l.keep.loc === k).length]));
+  const lots = all.filter((l) => l.keep.loc === loc).sort((a, b) => a.keep.dleft - b.keep.dleft);
+  const soon = lots.filter((l) => l.keep.dleft <= 3);
+  const rest = lots.filter((l) => l.keep.dleft > 3);
+  const badge = (l) => {
+    const dl = l.keep.dleft;
+    const txt = dl < 0 ? `${-dl}일 지남` : dl === 0 ? 'D-day' : `D-${dl}`;
+    return `<span class="dbadge ${dl <= 0 ? 'over' : dl <= 3 ? 'soon' : ''}" title="${l.keep.guessed ? '산 날로 짐작한 날짜' : '적어 둔 날짜'}">${txt}${l.keep.guessed ? '·' : ''}</span>`;
+  };
+  const icon = (l) => `<button class="iconlot" data-action="lot-detail" data-pid="${esc(l.pid)}" data-i="${l.i}">
+    ${badge(l)}<span class="e" aria-hidden="true">${DS.foodEmoji(l.name)}</span><b>${esc(l.name)}</b><small class="num">${esc(T.amountText(l.left, l.kind, l.unit))}</small></button>`;
+  return `${batchSection()}
+  <div class="section-h pantry-h"><h2>남은 재료 <small class="muted">${all.length}</small></h2><button class="link-btn" data-action="add-stock">+ 있던 재료 등록</button></div>
+  <div class="seg cols3" role="group" aria-label="보관 장소">${DS.LOCS.map(
+    ([k, l]) => `<button class="chip" data-action="pantry-loc" data-val="${k}" aria-pressed="${loc === k}">${l} ${counts[k]}</button>`,
+  ).join('')}</div>
+  ${
+    lots.length
+      ? `${soon.length ? `<div class="section-h"><h2 class="h-sm">곧 먹어야 해요</h2><span class="muted small">유통기한 순</span></div><div class="icongrid">${soon.map(icon).join('')}</div>` : ''}
+         ${rest.length ? `<div class="section-h"><h2 class="h-sm">${soon.length ? '넉넉해요' : '유통기한 순'}</h2></div><div class="icongrid">${rest.map(icon).join('')}</div>` : ''}`
+      : `<p class="hint center">${DS.LOCS.find(([k]) => k === loc)[1]}에 있는 재료가 없어요.</p>`
+  }
+  <p class="hint">유통기한에 점(·)이 붙은 건 산 날로 짐작한 날짜예요. 재료를 눌러 보관 장소와 날짜를 고칠 수 있어요.</p>`;
+}
+
 // 재료 한 줄 자세히: 산 양·쓴 양·남은 양과 어디에 썼는지
 function openLot(pid, i) {
   const l = T.pantryLot(pid, i);
@@ -857,6 +1077,14 @@ function openLot(pid, i) {
       <div><span class="k">남은 양</span><b class="num">${rest}</b></div>
     </div>
     ${l.kind !== 'pt' ? `<div class="meter"><i style="width:${Math.min(100, usedPct(l))}%"></i></div>` : ''}
+    ${(() => {
+      const k = DS.lotKeep(l);
+      return `<div class="field"><span class="lbl">보관 장소</span><div class="seg cols3">${DS.LOCS.map(
+        ([v, lab]) => `<button type="button" class="chip" data-action="lot-loc" data-pid="${esc(l.pid)}" data-i="${l.i}" data-val="${v}" aria-pressed="${k.loc === v}">${lab}</button>`,
+      ).join('')}</div></div>
+      <div class="field"><label for="lot-exp">유통기한${k.guessed ? ' <small class="muted">(산 날로 짐작한 날짜)</small>' : ''}</label>
+        <input id="lot-exp" type="date" class="input" data-lot-exp data-pid="${esc(l.pid)}" data-i="${l.i}" value="${esc(k.exp)}"></div>`;
+    })()}
     <dl class="kv-list">
       <div><dt>${l.stock ? '등록한 날' : '산 날'}</dt><dd>${T.dayLabel(l.date)} (${lotAge(l)})</dd></div>
       ${l.stock ? '<div><dt>어디서</dt><dd>원래 있던 재료</dd></div>' : `<div><dt>구매처</dt><dd>${esc(l.store || '없음')}</dd></div>`}
@@ -1178,6 +1406,8 @@ function renderReport() {
     <p class="muted small m0">${Math.round(pct * 100)}% 사용 · <b class="num ink">${won(Math.abs(remain))}</b> ${remain >= 0 ? (finished ? '남기고 마감했어요' : '남았어요') : '초과했어요'}</p>` : ''}
   </section>
 
+  ${DS.design() === 'a' ? reportCompareA(month) : ''}
+
   ${weekChartCard(state.date)}
 
   <section class="card donut-card">
@@ -1368,6 +1598,7 @@ function tabOrderSection() {
 
 // 설정: 묶음 목록을 먼저 보여 주고, 누르면 그 묶음 화면(#settings/이름)으로 들어가요
 const SETTING_PAGES = {
+  design: '디자인 시안',
   budget: '가계부',
   tpl: '자주 먹는 메뉴',
   tabs: '내역 탭 순서',
@@ -1408,6 +1639,14 @@ function settingsSection(k) {
   </section>`
       : `<div class="empty">자주 먹는 메뉴가 없어요.<br>끼니 기록에서 '자주 먹는 메뉴로 저장'을 켜면 여기에 모여요.</div>`;
   if (k === 'tabs') return tabOrderSection();
+  if (k === 'design')
+    return `<section class="card form-card">
+    <p class="hint">같은 기록으로 디자인만 바꿔 볼 수 있어요. 이 기기에만 적용되고, 언제든 기본으로 돌아갈 수 있어요.</p>
+    <div class="design-list">${DS.DESIGNS.map(
+      ([key, label, desc]) => `<button class="design-opt" data-action="set-design" data-val="${key}" aria-pressed="${DS.design() === key}"><b>${label}</b><small>${desc}</small></button>`,
+    ).join('')}</div>
+    <p class="hint">A는 홈과 리포트, B는 홈과 빠른 기록, C는 홈과 냉장고가 달라져요. 오늘 영양 카드는 모두 같아요.</p>
+  </section>`;
   if (k === 'body') return bodySection();
   if (k === 'sync')
     return `
@@ -1478,6 +1717,11 @@ function renderSettings() {
     <p class="hint">사람마다 기록·예산이 따로 저장돼요. 같은 저장소에 연결하면 사용자 목록도 함께 맞춰져요.</p>
     <button class="btn ghost user-row" data-action="profiles">${avatar(S.activeProfile())}<span>지금 사용자 <b>${esc(S.activeProfile().name)}</b></span><span class="muted">바꾸기·추가 ›</span></button>
   </section>
+
+  <p class="set-label">보기</p>
+  <nav class="set-group">
+    ${setRow('design', '디자인 시안', (DS.DESIGNS.find(([k]) => k === DS.design()) || DS.DESIGNS[0])[1])}
+  </nav>
 
   <p class="set-label">가계부</p>
   <nav class="set-group">
@@ -2043,6 +2287,7 @@ async function saveMeal() {
     S.discardPhoto(d.photo);
     d.photo = null;
   }
+  if (form.isNew && !d.time && d.date === T.today()) d.time = DS.nowTime();
   state.date = d.date;
   const isNew = form.isNew;
   const saveTpl = form.saveTpl && d.menu && !d.batchId;
@@ -2771,6 +3016,10 @@ document.addEventListener('paste', (e) => {
 
 sheet.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.lotExp !== undefined) {
+    setLotField(el.dataset.pid, el.dataset.i, { exp: el.value });
+    return toast('유통기한을 적었어요');
+  }
   if (el.dataset.f === 'menu' && F && F.kind === 'meal') {
     clearTimeout(F.autoTimer);
     return applyAutoDishes();
@@ -3071,6 +3320,39 @@ document.addEventListener('click', async (e) => {
     case 'tab-order-reset':
       S.setSettings({ ordersOrder: undefined }); // 저장할 때 빠져요
       return render();
+    case 'set-design':
+      S.setSettings({ design: btn.dataset.val });
+      applyDesign();
+      render();
+      return toast(`${(DS.DESIGNS.find(([k]) => k === btn.dataset.val) || DS.DESIGNS[0])[1]}(으)로 바꿨어요`);
+    case 'quick-meal': {
+      // 빠른 기록: 자주 먹은 끼니를 오늘 지금 시각으로 바로 저장해요 (되돌리기 가능)
+      const src = (state.quick || [])[Number(btn.dataset.i)];
+      if (!src) return;
+      const d = {
+        date: state.date,
+        meal: guessMeal(),
+        type: src.type,
+        menu: src.menu,
+        cost: Number(src.cost) || 0,
+        ingredients: src.type === 'home' ? structuredClone(src.ingredients || []) : [],
+        dishes: structuredClone(src.dishes || []),
+        ...(src.nutrManual ? { nutrManual: { ...src.nutrManual } } : {}),
+        ...(state.date === T.today() ? { time: DS.nowTime() } : {}),
+        rating: 0,
+        memo: '',
+      };
+      const nr = N.mealNutr(d);
+      if (nr.n) Object.assign(d, { nutr: nr.n, nutrSrc: nr.src });
+      const saved = S.upsert('meals', d);
+      return undoToast(`'${src.menu}'을(를) 기록했어요`, () => {
+        S.remove('meals', saved.id);
+        toast('되돌렸어요');
+      });
+    }
+    case 'add-meal-menu':
+      openMeal();
+      return $('#f-menu', sheet)?.focus();
     case 'home-todo-fold':
       S.setSettings({ homeTodoFolded: !S.getSettings().homeTodoFolded });
       return render();
@@ -3168,6 +3450,14 @@ document.addEventListener('click', async (e) => {
       return switchOrdersTab(btn.dataset.val);
     case 'lot-detail':
       return openLot(btn.dataset.pid, btn.dataset.i);
+    case 'pantry-loc':
+      state.pantryLoc = btn.dataset.val;
+      return render();
+    case 'lot-loc': {
+      setLotField(btn.dataset.pid, btn.dataset.i, { loc: btn.dataset.val });
+      $$('[data-action="lot-loc"]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      return toast(`${DS.LOCS.find(([k]) => k === btn.dataset.val)[1]}으로 옮겼어요`);
+    }
     case 'pantry-pref': {
       S.setSettings({ pantry: { ...pantryPrefs(), [btn.dataset.k]: btn.dataset.val } });
       return render();
@@ -3491,6 +3781,10 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+function applyDesign() {
+  document.documentElement.dataset.design = DS.design();
+}
+applyDesign();
 render();
 if (S.storageStale())
   toast('기기 저장소를 열지 못해 예전 기록이 보일 수 있어요. 앱을 완전히 닫았다가 다시 열어 주세요. 지금 적는 기록은 다음에 합쳐져요.', 9000);

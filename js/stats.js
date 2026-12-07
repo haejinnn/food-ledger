@@ -260,7 +260,7 @@ export function pantryAll() {
       if (!name) continue;
       const s = parseSize(it.size);
       const amount = s ? s.amount : 1;
-      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done && !it.doneAt ? 0 : amount, used: 0, uses: [], done: !!it.done, doneAt: it.doneAt || '', price: Number(it.price) || 0, stock: !!p.stock, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
+      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done && !it.doneAt ? 0 : amount, used: 0, uses: [], done: !!it.done, doneAt: it.doneAt || '', loc: it.loc || '', exp: it.exp || '', price: Number(it.price) || 0, stock: !!p.stock, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
     }
   // 집밥 재료와 대량 조리 재료를 날짜순으로 빼요 (대량 조리로 먹은 끼니는 재료가 없어서 두 번 빠지지 않아요)
   const bset = new Set(batches().map((b) => b.id));
