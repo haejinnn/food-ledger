@@ -840,3 +840,11 @@ li.todo.drag-src { opacity: .35; }
 .td-when { margin-top: 8px; }
 .todo-when { margin: 6px 4px 2px; font-size: var(--t-xs); font-weight: 700; color: var(--muted); }
 .todo-when:first-child { margin-top: 0; }
+/* 할 일 끌어서 아침·저녁 옮기기 */
+.when-sec.is-empty { display: none; }
+.todo-groups.dragging .when-sec.is-empty { display: block; }
+.todo-when.drag-only { display: none; }
+.todo-groups.dragging .todo-when.drag-only { display: block; }
+.todo-groups.dragging .when-sec { border-radius: var(--r-md); }
+.todo-groups.dragging .when-sec.drop-over { outline: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.when-sec .drop-hint { margin: 0 4px 6px; padding: 8px; }

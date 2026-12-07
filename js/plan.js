@@ -4,6 +4,8 @@ import { addDays, parse, pantry, openBatches, DOW as DOW_NAMES } from './stats.j
 
 // 하루 안에서는 아침 → 언제든 → 저녁 순서
 export const WHEN = [['', '언제든'], ['am', '아침'], ['pm', '저녁']];
+/** 하루 안에서 보여 줄 순서 */
+export const WHEN_ORDER = [['am', '아침'], ['', '언제든'], ['pm', '저녁']];
 const WHEN_RANK = { am: 0, '': 1, pm: 2 };
 const whenRank = (t) => WHEN_RANK[t.when || ''] ?? 1;
 export const whenLabel = (w) => (w === 'am' ? '아침' : w === 'pm' ? '저녁' : '');

@@ -715,13 +715,26 @@ function homeTodos() {
 const todoGroup = (key, label, items, drag = false) => {
   const drop = drag && PL.DROP_KEYS.includes(key);
   return `<details class="todo-group ${items.length ? '' : 'is-empty'}" data-fold="${key}" ${drop ? `data-drop="${key}"` : ''} ${isOpen(key) ? 'open' : ''}><summary><span>${label}</span><span class="cnt">${items.length}</span></summary>${
-    items.length
-      ? (key === 'today' || key === 'tomorrow' ? PL.splitWhen(items) : [{ label: '', items }])
-          .map((s) => `${s.label ? `<p class="todo-when">${s.label}</p>` : ''}<ul class="list todos">${s.items.map((t) => todoItem(t, drag)).join('')}</ul>`)
-          .join('')
-      : '<p class="drop-hint">여기에 놓으면 옮겨져요</p>'
+    drop && (key === 'today' || key === 'tomorrow')
+      ? whenZones(items, drag)
+      : items.length
+        ? (key === 'today' || key === 'tomorrow' ? PL.splitWhen(items) : [{ label: '', items }])
+            .map((s) => `${s.label ? `<p class="todo-when">${s.label}</p>` : ''}<ul class="list todos">${s.items.map((t) => todoItem(t, drag)).join('')}</ul>`)
+            .join('')
+        : '<p class="drop-hint">여기에 놓으면 옮겨져요</p>'
   }</details>`;
 };
+
+// 오늘·내일은 아침 · 언제든 · 저녁 자리를 늘 그려 두고, 빈 자리는 끄는 동안에만 보여요 (손잡이로 아침↔저녁 옮기기)
+function whenZones(items, drag) {
+  const split = items.some((t) => t.when === 'am' || t.when === 'pm');
+  return PL.WHEN_ORDER.map(([w, label]) => {
+    const its = items.filter((t) => (t.when === 'am' || t.when === 'pm' ? t.when : '') === w);
+    return `<div class="when-sec ${its.length ? '' : 'is-empty'}" data-when-drop="${w}"><p class="todo-when ${split ? '' : 'drag-only'}">${label}</p>${
+      its.length ? `<ul class="list todos">${its.map((t) => todoItem(t, drag)).join('')}</ul>` : `<p class="drop-hint">${label}${w ? '으로' : '로'} 옮기기</p>`
+    }</div>`;
+  }).join('');
+}
 
 function todoBody() {
   const { groups, all, done, openCount } = PL.todoGroups(T.today());
@@ -4209,12 +4222,17 @@ view.addEventListener('touchcancel', () => (swipe = null), { passive: true });
 // 할 일 끌어서 옮기기: 손잡이를 누른 채 다른 묶음(오늘·내일·이번 주·나중에·날짜 없음) 위에 놓으면 날짜가 바뀌어요
 let drag = null;
 function dragOver(x, y) {
-  const g = document.elementFromPoint(x, y)?.closest('.todo-group[data-drop]');
+  const el = document.elementFromPoint(x, y);
+  const g = el?.closest('.todo-group[data-drop]');
   const key = g ? g.dataset.drop : null;
-  if (key === drag.over) return;
-  drag.box.querySelectorAll('.drop-over').forEach((el) => el.classList.remove('drop-over'));
-  if (g && key !== drag.from) g.classList.add('drop-over');
+  const z = g ? el.closest('[data-when-drop]') : null;
+  const w = z ? z.dataset.whenDrop : null;
+  if (key === drag.over && w === drag.overWhen) return;
+  drag.box.querySelectorAll('.drop-over').forEach((x) => x.classList.remove('drop-over'));
+  const moved = key !== drag.from || (w !== null && w !== drag.fromWhen);
+  if (g && moved) (z || g).classList.add('drop-over');
   drag.over = key;
+  drag.overWhen = w;
 }
 function dragScroll() {
   if (!drag) return;
@@ -4237,17 +4255,25 @@ function endDrag(drop) {
   d.li.classList.remove('drag-src');
   d.box.classList.remove('dragging');
   d.box.querySelectorAll('.drop-over').forEach((el) => el.classList.remove('drop-over'));
-  if (!drop || !d.over || d.over === d.from) return;
+  if (!drop || !d.over) return;
   const t = S.getTodo(d.id);
   if (!t) return;
-  const date = PL.groupDate(d.over, T.today(), t.date || '');
-  if (date === null || date === (t.date || '')) return;
+  const date = d.over === d.from ? t.date || '' : PL.groupDate(d.over, T.today(), t.date || '');
+  if (date === null) return;
+  // 아침·언제든·저녁 자리에 놓으면 그때로 바꾸고, 다른 묶음에 놓으면 원래 때를 그대로 둬요
+  const curWhen = t.when === 'am' || t.when === 'pm' ? t.when : '';
+  const when = d.overWhen !== null && d.overWhen !== undefined ? d.overWhen : curWhen;
+  if (date === (t.date || '') && when === curWhen) return;
   const before = structuredClone(t);
-  S.upsert('todos', { ...t, date });
+  const next = { ...t, date };
+  if (when) next.when = when;
+  else delete next.when;
+  S.upsert('todos', next);
   // 옮긴 묶음이 접혀 있으면 펼쳐서 바로 보이게 해요
   if (!isOpen(d.over)) S.setSettings({ todoFold: { ...todoFold(), [d.over]: true } });
-  const label = date ? (date === T.today() ? '오늘' : date === T.addDays(T.today(), 1) ? '내일' : T.shortDay(date)) : '날짜 없음';
-  undoToast(`${label}${date ? '로' : '으로'} 옮겼어요`, () => {
+  const day = date ? (date === T.today() ? '오늘' : date === T.addDays(T.today(), 1) ? '내일' : T.shortDay(date)) : '날짜 없음';
+  const label = when !== curWhen ? `${date === (t.date || '') ? '' : `${day} `}${PL.whenLabel(when) || '언제든'}` : day;
+  undoToast(`${PL.withRo(label)} 옮겼어요`, () => {
     S.upsert('todos', before);
     toast('되돌렸어요');
   });
@@ -4270,7 +4296,8 @@ view.addEventListener('pointerdown', (e) => {
   document.body.append(ghost);
   li.classList.add('drag-src');
   box.classList.add('dragging');
-  drag = { id: li.dataset.id, from: li.closest('.todo-group').dataset.fold, li, box, ghost, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, over: null, raf: 0 };
+  const fromWhen = li.closest('[data-when-drop]')?.dataset.whenDrop ?? null;
+  drag = { id: li.dataset.id, from: li.closest('.todo-group').dataset.fold, fromWhen, li, box, ghost, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, over: null, overWhen: null, raf: 0 };
   try {
     h.setPointerCapture(e.pointerId);
   } catch {}
