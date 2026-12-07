@@ -716,3 +716,14 @@ html[data-design="c"] .top h1 { font-weight: 900; }
 .dock-fold { display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: var(--t-xs); color: #B9C4BB; background: none; border: 0; padding: 4px 2px; cursor: pointer; min-height: 28px; }
 .dock-space.sm { height: 56px; }
 .dock-mini { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(96px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--t-sm); font-weight: 700; color: #fff; background: #18201A; border: 0; border-radius: var(--r-pill); padding: 10px 16px; box-shadow: 0 8px 18px rgba(0, 0, 0, .18); cursor: pointer; }
+
+/* 입력 화면 공통 간격: 칸 바로 아래 붙는 버튼·안내는 8px 띄워요 */
+.field > .input + .chips, .field > .input + .seg, .field > .seg + .input, .field > .chips + .input { margin-top: 8px; }
+fieldset > .seg + .hint, .field > .serv-row + .hint { margin-top: 8px; }
+.td-ideas .pill { min-height: 32px; font-size: var(--t-xs); padding: 0 10px; }
+.td-ideas:empty { display: none; }
+/* 수 늘리기·줄이기: 버튼과 입력칸을 같은 높이·모서리로 한 줄에 */
+.serv-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 8px; align-items: center; }
+.serv-row .icon-btn { width: 48px; height: 48px; border-radius: var(--r-md); border: 1px solid var(--field); background: var(--card); font-size: var(--t-xl); }
+.serv-row .input { width: 100%; height: 48px; text-align: center; font-weight: 700; }
+.serv-row .per { grid-column: 1 / -1; margin-left: 0; text-align: right; }

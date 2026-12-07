@@ -714,14 +714,14 @@ function openTodo(id, preset = {}) {
     </fieldset>
     <div class="field"><label for="td-title">할 일</label>
       <input id="td-title" class="input" data-f="title" value="${esc(d.title || '')}" maxlength="40" placeholder="예) 닭가슴살 삶아 두기" autocomplete="off">
-      <div class="chips scroll-line" id="td-ideas"></div>
+      <div class="chips td-ideas" id="td-ideas"></div>
     </div>
     <div class="field"><label for="td-date">할 날</label>
-      <div class="chips" id="td-dates">
-        <button type="button" class="pill sm" data-action="todo-date" data-val="today">오늘</button>
-        <button type="button" class="pill sm" data-action="todo-date" data-val="tomorrow">내일</button>
-        <button type="button" class="pill sm" data-action="todo-date" data-val="weekend">이번 주말</button>
-        <button type="button" class="pill sm" data-action="todo-date" data-val="none">날짜 없음</button>
+      <div class="seg cols4" id="td-dates">
+        <button type="button" class="chip" data-action="todo-date" data-val="today">오늘</button>
+        <button type="button" class="chip" data-action="todo-date" data-val="tomorrow">내일</button>
+        <button type="button" class="chip" data-action="todo-date" data-val="weekend">이번 주말</button>
+        <button type="button" class="chip" data-action="todo-date" data-val="none">날짜 없음</button>
       </div>
       <input id="td-date" type="date" class="input" data-f="date" value="${esc(d.date || '')}">
     </div>
@@ -733,7 +733,7 @@ function openTodo(id, preset = {}) {
       </div>
       <p class="hint">만든 뒤 '만들었어요'를 누르면 대량 조리 기록으로 이어져요.</p>
     </div>
-    <label class="check-row"><input type="checkbox" data-f="repeat" ${d.repeat === 'weekly' ? 'checked' : ''}> 매주 반복 (끝내면 다음 주 같은 요일에 다시 넣어요)</label>
+    <label class="switch"><span>매주 반복<small>끝내면 다음 주 같은 요일에 다시 넣어요</small></span><input type="checkbox" data-f="repeat" ${d.repeat === 'weekly' ? 'checked' : ''}></label>
     <div class="field"><label for="td-memo">메모</label>
       <textarea id="td-memo" class="input" data-f="memo" rows="2" maxlength="200" placeholder="재료, 순서…">${esc(d.memo || '')}</textarea>
     </div>
@@ -759,7 +759,7 @@ function refreshTodo() {
   if (di.value !== (d.date || '')) di.value = d.date || '';
   if (F.ideasKind === d.kind) return; // 추천은 종류가 바뀔 때만 다시 그려요
   F.ideasKind = d.kind;
-  const ideas = PL.todoIdeas(d.kind);
+  const ideas = PL.todoIdeas(d.kind).slice(0, 4);
   $('#td-ideas', sheet).innerHTML = ideas
     .map((x, i) => `<button type="button" class="pill sm" data-action="todo-idea" data-i="${i}" title="${esc(x.why || '')}">${esc(x.title)}</button>`)
     .join('');
