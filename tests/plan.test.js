@@ -225,3 +225,67 @@ test('만들었어요: 밀프랩 재료로 대량 조리 재료를 채워요', (
     { name: '양파', size: '', price: 0, portion: 1, used: '' },
   ]);
 });
+
+test('지출 기록의 품목과 같은 이름은 장보기 목록에서 체크해요', () => {
+  const made = new Date(2026, 11, 8, 10).getTime(); // 12월 8일에 만든 장보기
+  const shop = { id: 's1', title: '장보기', kind: 'shop', date: '2026-12-09', done: false, createdAt: made, items: [{ name: '우유', done: false }, { name: '계란', done: false }, { name: '두부', done: true }] };
+  const other = { id: 's2', title: '주말 장보기', kind: 'shop', date: '2026-12-12', done: false, createdAt: made, items: [{ name: '양파', done: false }] };
+  const prep = { id: 'p1', title: '밀프랩', kind: 'prep', done: false, items: [{ name: '우유' }] };
+  const p = { date: '2026-12-09', items: [{ name: '서울우유 1L' }, { name: '바나나' }] };
+  const r = PL.shopMatches(p, [shop, other, prep]);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].todo.id, 's1');
+  assert.deepEqual(r[0].checked, ['우유']);
+  assert.deepEqual(r[0].todo.items.map((i) => i.done), [true, false, true]);
+  assert.equal(r[0].all, false);
+  assert.equal(shop.items[0].done, false); // 원래 할 일은 그대로
+  // 남은 것까지 사면 다 체크돼요
+  const all = PL.shopMatches({ date: '2026-12-09', items: [{ name: '우유' }, { name: '구운 계란 10구' }] }, [shop]);
+  assert.equal(all[0].all, true);
+  // 장보기를 만들기 전 날짜의 지출, 끝낸 장보기, '장봤어요'로 이어 온 장보기는 맞추지 않아요
+  assert.equal(PL.shopMatches({ date: '2026-12-07', items: [{ name: '우유' }] }, [shop]).length, 0);
+  assert.equal(PL.shopMatches(p, [{ ...shop, done: true }]).length, 0);
+  assert.equal(PL.shopMatches(p, [shop], 's1').length, 0);
+  // 두 목록에 같은 품목이 있으면 산 하나로는 날짜가 빠른 목록 하나만 체크해요
+  const later = { ...other, id: 's3', items: [{ name: '우유', done: false }] };
+  const one = PL.shopMatches({ date: '2026-12-09', items: [{ name: '우유' }] }, [later, shop]);
+  assert.deepEqual(one.map((h) => h.todo.id), ['s1']);
+  const two = PL.shopMatches({ date: '2026-12-09', items: [{ name: '우유' }, { name: '우유 1L' }] }, [later, shop]);
+  assert.deepEqual(two.map((h) => h.todo.id).sort(), ['s1', 's3']);
+  // 품목 없이 내용만 적었으면 내용으로 맞춰요
+  assert.deepEqual(PL.shopMatches({ date: '2026-12-09', title: '양파 한 망', items: [] }, [other])[0].checked, ['양파']);
+});
+
+test('장보기 추천: 밀프랩에 적었는데 냉장고에도 장보기에도 없는 재료', () => {
+  const lots = [{ name: '계란', left: 10, amount: 30, kind: 'ea', unit: '개', age: 3 }];
+  const list = [
+    { id: 'p2', title: '다음 주 밀프랩', kind: 'prep', date: '2026-12-19', done: false, items: [{ name: '브로콜리' }, { name: '현미' }] },
+    { id: 'p1', title: '주말 밀프랩', kind: 'prep', date: '2026-12-12', done: false, items: [{ name: '계란' }, { name: '닭가슴살' }, { name: '브로콜리' }, { name: '양파' }] },
+    { id: 'p0', title: '끝낸 밀프랩', kind: 'prep', date: '2026-12-05', done: true, items: [{ name: '연어' }] },
+    { id: 's1', title: '장보기', kind: 'shop', date: '2026-12-10', done: false, items: [{ name: '양파', done: false }] },
+  ];
+  assert.deepEqual(PL.prepNeeds(list, lots), [
+    { name: '닭가슴살', from: 'p1', title: '주말 밀프랩' },
+    { name: '브로콜리', from: 'p1', title: '주말 밀프랩' },
+    { name: '현미', from: 'p2', title: '다음 주 밀프랩' },
+  ]);
+});
+
+test('장보기 목록끼리 같은 품목이 겹치지 않아요', () => {
+  const a = { id: 'a', title: '장보기', kind: 'shop', date: '2026-12-09', done: false, items: [{ name: '두부', done: false }, { name: '우유', done: true }] };
+  const b = { id: 'b', title: '주말 장보기', kind: 'shop', date: '2026-12-12', done: false, items: [{ name: '양파', done: false }] };
+  const list = [a, b];
+  // b에 넣을 때: a에 있는 두부(띄어쓰기 달라도)는 빼고, 이미 산(체크한) 우유는 넣어요
+  const r = PL.splitDupes(['두 부', '우유', '대파'], list, 'b');
+  assert.deepEqual(r.add, ['우유', '대파']);
+  assert.deepEqual(r.dup, ['두 부']);
+  assert.equal(r.where('두부').id, 'a');
+  // 자기 목록은 빼고 봐요 (고칠 때)
+  assert.deepEqual(PL.splitDupes(['두부'], list, 'a').dup, []);
+  // 모자란 영양소 '장보기에 추가'도 어느 목록에든 있으면 넣지 않아요
+  const g = PL.addToShop('양파', TODAY, list);
+  assert.equal(g.dup, true);
+  assert.equal(g.todo.id, 'b');
+  // 한 목록 안에서도 띄어쓰기만 다른 이름은 하나로
+  assert.deepEqual(PL.addItems([{ name: '닭가슴살', done: false }], ['닭 가슴살', '현미']).map((x) => x.name), ['닭가슴살', '현미']);
+});

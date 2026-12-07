@@ -799,3 +799,12 @@ li.todo.drag-src { opacity: .35; }
 .todo-form .serv-row .input { height: 36px; padding: 0; }
 .todo-form .shop-edit li { min-height: 38px; font-size: var(--t-sm); }
 .td-line > label { font-size: var(--t-xs); color: var(--muted); }
+
+/* 밀프랩 저장할 때 장보기에도 넣기 */
+.td-toshop { margin-top: 6px; padding: 0 12px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--warn) 8%, transparent); color: var(--warn); cursor: pointer; }
+.td-toshop small { color: inherit; opacity: .75; }
+.td-toshop input { width: 20px; height: 20px; accent-color: var(--warn); }
+#td-low .muted.small + .pill, #td-low .pill + .muted.small { margin-left: 0; }
+#td-low .pill + .muted.small { flex-basis: 100%; margin-top: 2px; }
+
+.shop-edit li .st.dup { font-size: var(--t-xs); color: var(--warn); white-space: nowrap; margin-left: auto; padding-left: 8px; }

@@ -92,10 +92,31 @@ export function splitItems(text) {
     .filter((x) => x && !seen.has(x) && seen.add(x));
 }
 
-/** 목록에 이름들을 더해요. 이미 있는 이름은 다시 넣지 않아요 */
+/** 목록에 이름들을 더해요. 이미 있는 이름은 다시 넣지 않아요 (띄어쓰기·대소문자는 같은 것으로 봐요) */
 export function addItems(items = [], names = []) {
-  const have = new Set(items.map((it) => it.name));
-  return [...items, ...names.filter((n) => !have.has(n) && have.add(n)).map((name) => ({ name, done: false }))];
+  const have = new Set(items.map((it) => norm(it.name)));
+  return [...items, ...names.filter((n) => !have.has(norm(n)) && have.add(norm(n))).map((name) => ({ name, done: false }))];
+}
+
+/**
+ * 다른 장보기 목록에 이미 있는 이름 (끝내지 않은 목록의 체크하지 않은 품목). 장보기끼리 같은 품목이 겹치지 않게 써요.
+ * @returns {{ has(name): boolean, where(name): object|undefined }} where는 그 품목이 있는 장보기 할 일
+ */
+export function listedElsewhere(list = todos(), exceptId = null) {
+  const m = new Map();
+  for (const t of list)
+    if (!t.done && !t.deleted && t.kind === 'shop' && t.id !== exceptId)
+      for (const it of t.items || []) if (!it.done && !m.has(norm(it.name))) m.set(norm(it.name), t);
+  return { has: (n) => m.has(norm(n)), where: (n) => m.get(norm(n)) };
+}
+
+/** 장보기 목록에 넣을 이름을 나눠요: 넣을 것과 다른 장보기에 이미 있어서 뺀 것 */
+export function splitDupes(names = [], list = todos(), exceptId = null) {
+  const other = listedElsewhere(list, exceptId);
+  const add = [];
+  const dup = [];
+  for (const n of names) (other.has(n) ? dup : add).push(n);
+  return { add, dup, where: other.where };
 }
 
 /** 장보기 목록 진행: 산 것 수, 전체 수 */
@@ -120,10 +141,13 @@ export function lowItems(lots = pantry(), limit = 6) {
  */
 export function addToShop(name, today, list = todos()) {
   const open = list.filter((t) => !t.done && t.kind === 'shop').sort(byDate);
+  // 어느 장보기 목록에든 이미 있으면 넣지 않아요
+  const where = listedElsewhere(list).where(name);
+  if (where) return { todo: where, created: false, dup: true };
   const t = open[0];
   if (!t) return { todo: { title: '장보기', kind: 'shop', date: today, items: [{ name, done: false }], repeat: '', memo: '', done: false }, created: true, dup: false };
   const items = Array.isArray(t.items) ? t.items : [];
-  const dup = items.some((it) => it.name === name);
+  const dup = items.some((it) => norm(it.name) === norm(name));
   return { todo: dup ? t : { ...t, items: addItems(items, [name]) }, created: false, dup };
 }
 
@@ -151,11 +175,45 @@ export function prepStock(items = [], lots = pantry()) {
   return { list, have: list.filter((x) => x.have).length, need: list.filter((x) => !x.have).length };
 }
 
+const ymdOf = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * 지출 기록에 산 품목과 같은 이름이 끝내지 않은 장보기 목록에 있으면 체크해요.
+ * 이름은 밀프랩 재료처럼 맞춰요(띄어쓰기 무시, 한쪽이 다른 쪽을 품으면 같음: 우유 ↔ 서울우유 1L).
+ * 장보기 목록을 만들기 전 날짜의 지출은 맞추지 않아요(지난 영수증을 나중에 적을 때 잘못 체크되지 않게).
+ * 품목이 없으면 내용(제목)으로 맞춰요. 산 품목 하나는 장보기 품목 하나만 체크해요(날짜가 빠른 목록부터).
+ * @returns {Array<{ todo, checked: string[], all: boolean }>} 바뀐 장보기 할 일들
+ */
+export function shopMatches(purchase, list = todos(), skipId = null) {
+  const names = (purchase.items || []).map((it) => (it.name || '').trim()).filter(Boolean);
+  if (!names.length && (purchase.title || '').trim()) names.push(purchase.title.trim());
+  if (!names.length) return [];
+  const bought = names.map((name) => ({ name }));
+  const used = new Set(); // 산 품목 하나는 장보기 품목 하나만 체크해요 (날짜가 빠른 목록부터)
+  const out = [];
+  const shops = list.filter((t) => !t.done && !t.deleted && t.kind === 'shop' && t.id !== skipId && Array.isArray(t.items)).sort(byDate);
+  for (const t of shops) {
+    if (t.createdAt && purchase.date && purchase.date < ymdOf(t.createdAt)) continue;
+    const checked = [];
+    const items = t.items.map((it) => {
+      if (it.done) return it;
+      const j = bought.findIndex((b, k) => !used.has(k) && findLots(it.name, [b]).length);
+      if (j < 0) return it;
+      used.add(j);
+      checked.push(it.name);
+      return { ...it, done: true };
+    });
+    if (checked.length) out.push({ todo: { ...t, items }, checked, all: items.every((it) => it.done) });
+  }
+  return out;
+}
+
 /** 끝내지 않은 장보기 목록에 이미 들어 있는 이름 (체크하지 않은 것만) */
 export function listedNames(list = todos()) {
-  const out = new Set();
-  for (const t of list) if (!t.done && t.kind === 'shop') for (const it of t.items || []) if (!it.done) out.add(it.name);
-  return out;
+  return listedElsewhere(list);
 }
 
 /**
@@ -180,9 +238,27 @@ export function prepToShop(prep, today, list = todos(), lots = pantry()) {
     const before = prep.date ? addDays(prep.date, -1) : today;
     return { todo: { title: '장보기', kind: 'shop', date: before < today ? today : before, items: add.map(mk), repeat: '', memo: '', done: false }, added: add, created: true };
   }
-  const have = new Set((t.items || []).map((it) => it.name));
-  const add = missing.filter((n) => !have.has(n) && !listed.has(n));
+  const have = new Set((t.items || []).map((it) => norm(it.name)));
+  const add = missing.filter((n) => !have.has(norm(n)) && !listed.has(n));
   return { todo: add.length ? { ...t, items: [...(t.items || []), ...add.map(mk)] } : null, added: add, created: false };
+}
+
+/**
+ * 장보기 추천: 끝내지 않은 밀프랩의 재료 중 냉장고에 없고 아직 어느 장보기 목록에도 없는 것 (밀프랩 날짜가 빠른 순)
+ * @returns {Array<{ name, from, title }>}
+ */
+export function prepNeeds(list = todos(), lots = pantry()) {
+  const listed = listedNames(list);
+  const seen = new Set();
+  const out = [];
+  const preps = list.filter((t) => !t.done && !t.deleted && t.kind === 'prep' && Array.isArray(t.items) && t.items.length).sort(byDate);
+  for (const t of preps)
+    for (const x of prepStock(t.items, lots).list)
+      if (!x.have && !listed.has(x.name) && !seen.has(x.name)) {
+        seen.add(x.name);
+        out.push({ name: x.name, from: t.id, title: t.title });
+      }
+  return out;
 }
 
 /**
