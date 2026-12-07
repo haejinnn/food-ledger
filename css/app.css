@@ -245,7 +245,7 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .item-row .pr-cell small { position: absolute; right: 9px; bottom: 3px; font-size: var(--t-xs); line-height: 1; color: var(--accent); font-weight: 500; white-space: nowrap; pointer-events: none; }
 .item-row .pr-cell:has(small:not(:empty)) .input { padding-bottom: 11px; }
 .item-row .icon-btn.sm { width: 24px; }
-.ing .input, .item-row .input { height: 44px; font-size: var(--t-md); padding: 0 10px; }
+.ing .input, .item-row .input { height: 40px; font-size: var(--t-sm); padding: 0 10px; } /* 재료 줄은 한 줄에 여러 칸이 들어가서 조금 작게 */
 .item-row .input { padding: 0 8px; }
 .ing select.input { padding: 0 4px; }
 .ing.head, .item-row.head { font-size: var(--t-xs); color: var(--muted); }
