@@ -10,6 +10,8 @@ let caches;
 let online;
 let netLog;
 let handlers;
+let modes;
+let installModes;
 
 function makeCaches() {
   const store = new Map(); // 캐시 이름 → Map(url → Response)
@@ -19,7 +21,7 @@ function makeCaches() {
     return {
       match: async (req) => m.get(typeof req === 'string' ? new URL(req, 'http://app.test/').href : req.url)?.clone(),
       put: async (req, res) => m.set(typeof req === 'string' ? req : req.url, res),
-      addAll: async (list) => list.forEach((u) => m.set(new URL(u, 'http://app.test/').href, new Response('asset'))),
+      addAll: async (list) => list.forEach((u) => m.set(new URL(typeof u === 'string' ? u : u.url, 'http://app.test/').href, new Response('asset'))),
     };
   };
   return {
@@ -40,6 +42,8 @@ beforeEach(() => {
   caches = makeCaches();
   online = true;
   netLog = [];
+  modes = [];
+  installModes = [];
   handlers = {};
   const self = {
     location: new URL('http://app.test/'),
@@ -49,10 +53,21 @@ beforeEach(() => {
   };
   const fetch = async (req) => {
     netLog.push(req.url);
+    modes.push(req.cache);
     if (!online) throw new TypeError('offline');
     return new Response(`net:${req.url}`);
   };
-  vm.runInNewContext(code, { self, caches, fetch, URL, Response, Promise });
+  const open = caches.open;
+  caches.open = async (name) => {
+    const c = await open(name);
+    const addAll = c.addAll;
+    c.addAll = async (list) => {
+      installModes.push(...list.map((r) => r.cache));
+      return addAll(list);
+    };
+    return c;
+  };
+  vm.runInNewContext(code, { self, caches, fetch, URL, Request, Response, Promise });
 });
 
 async function request(url) {
@@ -101,4 +116,13 @@ test('새 버전이 켜지면 예전 앱 캐시는 지우고, 받아 둔 외부 
   const names = await caches.keys();
   assert.ok(!names.includes('food-ledger-v1'));
   assert.ok(names.includes('food-ledger-ext-v1'));
+});
+
+test('앱 파일은 브라우저 캐시를 믿지 않고 늘 서버에 새 버전인지 물어봐요', async () => {
+  assert.equal(await request('http://app.test/js/app.js'), 'net:http://app.test/js/app.js');
+  assert.deepEqual(modes, ['no-cache']);
+  let done;
+  handlers.install({ waitUntil: (p) => (done = p) });
+  await done;
+  assert.ok(installModes.length > 0 && installModes.every((m) => m === 'reload'));
 });

@@ -1,6 +1,6 @@
 // 오프라인에서도 앱 화면이 열리도록 앱 파일을 저장해 둡니다.
 // 새 버전을 올리면 CACHE 이름의 숫자를 올려 주세요.
-const CACHE = 'food-ledger-v35';
+const CACHE = 'food-ledger-v36';
 const ASSETS = [
   './',
   './index.html',
@@ -30,8 +30,16 @@ const isExt = (url) =>
   url.hostname === 'fonts.googleapis.com' ||
   (url.hostname === 'cdn.jsdelivr.net' && url.pathname.startsWith('/npm/tesseract'));
 
+// GitHub Pages는 파일을 10분 동안 브라우저 캐시에서 쓰라고 알려 줘요. 그대로 받으면 새 버전을 올린 뒤에도
+// 한동안 예전 파일이 와서, 앱 파일은 늘 서버에 새 버전인지 물어봐요(바뀌지 않았으면 짧은 '그대로' 응답만 와요).
+const fresh = (req) =>
+  // 페이지 이동 요청은 옵션을 붙여 다시 만들 수 없어서 주소로 새로 만들어요
+  req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' });
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // 설치할 때도 브라우저 캐시를 건너뛰고 서버에서 새로 받아 저장해요
+  const reqs = ASSETS.map((u) => new Request(new URL(u, self.location), { cache: 'reload' }));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(reqs)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -64,7 +72,7 @@ self.addEventListener('fetch', (e) => {
   if (isExt(url)) return e.respondWith(extResponse(e.request, url));
   if (url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(fresh(e.request))
       .then((res) => {
         const copy = res.clone();
         if (res.ok) caches.open(CACHE).then((c) => c.put(e.request, copy));

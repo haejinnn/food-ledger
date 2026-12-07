@@ -99,10 +99,10 @@ function toast(msg, ms = 2600) {
 }
 
 // 삭제한 뒤 잠깐 '되돌리기' 버튼을 보여 줍니다. 시간이 지나거나 다른 알림이 뜨면 onExpire를 실행해요.
-function undoToast(msg, onUndo, onExpire) {
-  toast(msg, 6000);
+function undoToast(msg, onUndo, onExpire, label = '되돌리기', ms = 6000) {
+  toast(msg, ms);
   const t = toastEl();
-  t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-undo">되돌리기</button>`;
+  t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-undo">${esc(label)}</button>`;
   t.classList.add('has-undo');
   undoFn = onUndo;
   undoExpire = onExpire || null;
@@ -110,7 +110,7 @@ function undoToast(msg, onUndo, onExpire) {
   toastTimer = setTimeout(() => {
     t.classList.remove('show', 'has-undo');
     finishUndo();
-  }, 6000);
+  }, ms);
 }
 // 알림 칸이 다시 만들어져도 되돌리기 버튼이 동작하게 문서 전체에서 받아요
 document.addEventListener('click', (e) => {
@@ -4054,5 +4054,21 @@ S.sweepPendingPhotos().finally(() => Sync.sync().catch(() => {}));
 requestPersist();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadWorker = !!navigator.serviceWorker.controller; // 처음 설치할 때는 알리지 않아요
+  navigator.serviceWorker
+    .register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      // 홈 화면 앱은 다시 열어도 새로 불러오지 않을 때가 있어서, 앱으로 돌아올 때마다 새 버전이 있는지 물어봐요
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    })
+    .catch(() => {});
+  let told = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadWorker || told) return;
+    told = true;
+    // 적던 내용이 있을 수 있어서 바로 새로 고치지 않고 물어봐요
+    undoToast('새 버전이 있어요', () => location.reload(), null, '새로 고침', 20000);
+  });
 }
