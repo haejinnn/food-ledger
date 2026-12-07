@@ -848,48 +848,26 @@ li.todo.drag-src { opacity: .35; }
 .todo-groups.dragging .when-sec { border-radius: var(--r-md); }
 .todo-groups.dragging .when-sec.drop-over { outline: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .when-sec .drop-hint { margin: 0 4px 6px; padding: 8px; }
-/* 할 일 탭: 한 화면에 더 많이 보이게 줄인 모양 */
-.todo-add { gap: 4px; }
-.todo-add .btn.sm { min-height: 32px; font-size: var(--t-xs); }
-.todo-groups-h { gap: 8px; min-height: 30px; margin-top: 2px; }
-.todo-filter { flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 1px 0; }
+/* 할 일 종류 필터 */
+.todo-groups-h { gap: 8px; }
+.todo-groups-h .link-btn.tiny { flex: none; }
+.todo-filter { flex: 1; min-width: 0; display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .todo-filter::-webkit-scrollbar { display: none; }
-.kf { flex: none; display: inline-flex; align-items: center; gap: 3px; min-height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--card); color: var(--muted); font: inherit; font-size: var(--t-xs); white-space: nowrap; cursor: pointer; }
+.kf { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--card); color: var(--muted); font: inherit; font-size: var(--t-sm); white-space: nowrap; cursor: pointer; }
 .kf svg { color: var(--kfg, currentColor); }
 .kf b { font-weight: 700; color: var(--ink); }
-.kf[aria-pressed="true"] { background: var(--kbg, var(--ink)); border-color: var(--kfg, var(--ink)); color: var(--kfg, #fff); font-weight: 700; }
+.kf[aria-pressed="true"] { background: var(--kbg); border-color: var(--kfg); color: var(--kfg); font-weight: 700; }
 .kf[aria-pressed="true"] b { color: inherit; }
 .kf:not([style])[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
-.todo-groups .todo-group summary { padding: 5px 4px; }
-.todo-groups .todo-group[open] { margin-bottom: 4px; }
-.todo-groups .todo-group .cnt { padding: 0 7px; font-size: var(--t-xs); }
-.todo-groups .todo-when { margin: 4px 6px 2px; font-size: 11px; }
-.todos > li.todo.compact { min-height: 40px; padding: 5px 10px 5px 10px; gap: 8px; }
-.todo.compact .todo-ic { width: 24px; height: 24px; border-radius: 6px; }
-.todo.compact .todo-ic svg { width: 14px; height: 14px; }
-.todo.compact .todo-main { flex-direction: row; align-items: baseline; gap: 6px; padding: 0; }
-.todo.compact .todo-main .title { flex: 0 1 auto; font-size: var(--t-sm); }
-.todo.compact .todo-main .meta { flex: 1 1 0; min-width: 0; }
-.todo.compact .btn.sm { min-height: 28px; padding: 0 8px; font-size: var(--t-xs); }
-.todo.compact .tick { width: 22px; height: 22px; }
-.todo.compact .todo-drag { width: 16px; }
-.todos > li.todo.compact.has-items { row-gap: 4px; }
-.todo.compact .shop-checks { padding-left: 48px; gap: 4px; margin-bottom: 0; }
-.todo.compact .shop-ck { min-height: 26px; padding: 0 8px 0 6px; font-size: var(--t-xs); gap: 4px; }
-.todo.compact .shop-ck .box { width: 14px; height: 14px; }
-.todo.compact .prep-shop-btn { font-size: var(--t-xs); }
-.todo-ghost.compact { min-height: 40px; padding: 5px 10px; }
-.todo.compact .prep-ings .ing-st { min-height: 24px; padding: 0 8px; gap: 4px; font-size: var(--t-xs); }
-.todo.compact .prep-shop-btn { min-height: 24px; padding: 0 8px; }
-.todo-groups-h .link-btn.tiny { flex: none; font-size: var(--t-xs); }
-/* 추가 버튼 · 필터 · 접기 한 줄 */
-.todo-add-btn { flex: none; min-height: 30px !important; padding: 0 10px !important; font-size: var(--t-xs) !important; gap: 3px; }
-.empty .todo-add { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 12px; }
-/* 아침·언제든·저녁을 카드 하나로 */
-.when-wrap { background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
-.when-wrap .list { border: 0; border-radius: 0; }
-.when-wrap .todo-when { margin: 0; padding: 5px 12px 0; }
-.todo-groups.dragging .when-wrap { overflow: visible; }
-.todo-groups .when-wrap .drop-hint { margin: 2px 8px 6px; }
-.todos > li.todo.compact { min-height: 38px; padding-top: 4px; padding-bottom: 4px; }
-.todos > li.todo.compact { min-height: 36px; padding-top: 3px; padding-bottom: 3px; }
+
+/* 아침 · 언제든 · 저녁: 색 소제목과 왼쪽 색 띠로 또렷하게 */
+.when-sec { --wfg: #6B6A64; --wbg: #EFEEE9; }
+.when-am { --wfg: #9A6200; --wbg: #FFF1D6; }
+.when-pm { --wfg: #3E4A9E; --wbg: #E6E8FA; }
+.when-sec .todo-when { display: flex; align-items: center; gap: 6px; margin: 2px 2px 6px; }
+.when-sec .todo-when.drag-only { display: none; }
+.todo-groups.dragging .when-sec .todo-when.drag-only { display: flex; }
+.wpill { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 10px 0 8px; border-radius: var(--r-pill); background: var(--wbg); color: var(--wfg); font-size: var(--t-xs); font-weight: 700; }
+.wcnt { font-size: var(--t-xs); color: var(--muted); font-weight: 500; }
+.when-sec.split .list { border-left: 4px solid var(--wfg); }
+.when-sec.split:not(.is-empty), .todo-groups.dragging .when-sec { margin-bottom: 10px; }

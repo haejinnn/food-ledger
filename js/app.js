@@ -57,6 +57,9 @@ const P = {
   checklist: '<path d="M10 6h10M10 12h10M10 18h10M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2 2.3-2.2M4 18l1.2 1.2 2.3-2.2"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   rows: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
 };
 const STAR =
   '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" stroke="#C9A227" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
@@ -648,14 +651,11 @@ function dueLabel(date) {
   if (date < t) return `${T.shortDay(date)} · 지남`;
   return T.shortDay(date);
 }
-function todoItem(t, drag = false, opt = {}) {
-  const compact = !!opt.compact;
-  const bits = compact ? [] : [PL.kindLabel(t.kind)];
+function todoItem(t, drag = false) {
+  const bits = [PL.kindLabel(t.kind)];
   if (t.kind === 'prep' && Number(t.servings)) bits.push(`${Number(t.servings)}끼`);
   const wl = PL.whenLabel(t.when);
-  if (opt.sameDay) {
-    // 오늘·내일 묶음은 제목과 아침/저녁 소제목이 날짜·때를 알려 줘요
-  } else if (t.date) bits.push(wl ? `${dueLabel(t.date)} ${wl}` : dueLabel(t.date));
+  if (t.date) bits.push(wl ? `${dueLabel(t.date)} ${wl}` : dueLabel(t.date));
   else if (wl) bits.push(wl);
   const pg = PL.shopProgress(t);
   const isShop = t.kind === 'shop';
@@ -675,7 +675,7 @@ function todoItem(t, drag = false, opt = {}) {
           const inList = !x.have && listed.has(x.name);
           return `<li class="ing-st ${x.have ? 'have' : 'need'}" title="${esc(inList ? '장보기 목록에 있어요' : lotTip(x))}"><span class="dot" aria-hidden="true"></span>${esc(x.name)}${inList ? `<span class="in-list" aria-label="장보기 목록에 있음">${svg(P.cart, 12, 2)}</span>` : ''}<span class="visually-hidden">${x.have ? ' 있음' : ' 사야 함'}</span></li>`;
         })
-        .join('')}${toBuy ? `<li><button type="button" class="prep-shop-btn plain" data-action="prep-shop" data-id="${esc(t.id)}" aria-label="없는 재료 ${toBuy}개 장보기에 넣기">${svg(P.plus, 12, 2.4)}${compact ? `장보기에 ${toBuy}개` : `없는 재료 ${toBuy}개 장보기에 넣기`}</button></li>` : ''}</ul>`
+        .join('')}${toBuy ? `<li><button type="button" class="prep-shop-btn plain" data-action="prep-shop" data-id="${esc(t.id)}">${svg(P.plus, 12, 2.4)}없는 재료 ${toBuy}개 장보기에 넣기</button></li>` : ''}</ul>`
     : pg.total && !t.done && isShop
       ? `<ul class="shop-checks" aria-label="${esc(t.title)} 살 것">${t.items
           .map(
@@ -684,12 +684,12 @@ function todoItem(t, drag = false, opt = {}) {
           )
           .join('')}</ul>`
       : '';
-  return `<li class="todo ${t.done ? 'done' : ''} ${checks ? 'has-items' : ''} ${compact ? 'compact' : ''}" data-id="${esc(t.id)}">
-    ${drag && !t.done ? `<span class="todo-drag" data-no-swipe title="끌어서 다른 날이나 아침·저녁으로 옮기기" aria-hidden="true">${svg(P.grip, 16, 2.4)}</span>` : ''}
+  return `<li class="todo ${t.done ? 'done' : ''} ${checks ? 'has-items' : ''}" data-id="${esc(t.id)}">
+    ${drag && !t.done ? `<span class="todo-drag" data-no-swipe title="끌어서 다른 날로 옮기기" aria-hidden="true">${svg(P.grip, 16, 2.4)}</span>` : ''}
     <span class="todo-ic" style="background:${k.bg};color:${k.fg}" aria-hidden="true">${svg(P[k.icon], 16, 1.9)}</span>
     <button class="todo-main plain" data-action="edit-todo" data-id="${esc(t.id)}">
-      <span class="title">${compact ? `<span class="visually-hidden">${esc(PL.kindLabel(t.kind))}: </span>` : ''}${esc(t.title)}</span>
-      ${bits.length || t.memo ? `<span class="meta ${late ? 'warn' : ''}">${esc([...bits, ...(t.memo ? [t.memo] : [])].join(' · '))}</span>` : ''}
+      <span class="title">${esc(t.title)}</span>
+      <span class="meta ${late ? 'warn' : ''}">${esc(bits.join(' · '))}${t.memo ? ` · ${esc(t.memo)}` : ''}</span>
     </button>
     ${t.kind === 'prep' && !t.done ? `<button class="btn sm ghost" data-action="todo-batch" data-id="${esc(t.id)}">만들었어요</button>` : ''}
     ${t.kind === 'shop' && !t.done && pg.done ? `<button class="btn sm ghost" data-action="todo-shop" data-id="${esc(t.id)}">장봤어요</button>` : ''}
@@ -722,20 +722,25 @@ const todoGroup = (key, label, items, drag = false) => {
     drop && (key === 'today' || key === 'tomorrow')
       ? whenZones(items, drag)
       : items.length
-        ? `<ul class="list todos">${items.map((t) => todoItem(t, drag, { compact: true })).join('')}</ul>`
+        ? (key === 'today' || key === 'tomorrow' ? PL.splitWhen(items) : [{ label: '', items }])
+            .map((s) => `${s.label ? `<p class="todo-when">${s.label}</p>` : ''}<ul class="list todos">${s.items.map((t) => todoItem(t, drag)).join('')}</ul>`)
+            .join('')
         : '<p class="drop-hint">여기에 놓으면 옮겨져요</p>'
   }</details>`;
 };
 
 // 오늘·내일은 아침 · 언제든 · 저녁 자리를 늘 그려 두고, 빈 자리는 끄는 동안에만 보여요 (손잡이로 아침↔저녁 옮기기)
+const WHEN_ICON = { am: 'sun', '': 'clock', pm: 'moon' };
 function whenZones(items, drag) {
   const split = items.some((t) => t.when === 'am' || t.when === 'pm');
-  return `<div class="when-wrap">${PL.WHEN_ORDER.map(([w, label]) => {
+  return PL.WHEN_ORDER.map(([w, label]) => {
     const its = items.filter((t) => (t.when === 'am' || t.when === 'pm' ? t.when : '') === w);
-    return `<div class="when-sec ${its.length ? '' : 'is-empty'}" data-when-drop="${w}"><p class="todo-when ${split ? '' : 'drag-only'}">${label}</p>${
-      its.length ? `<ul class="list todos">${its.map((t) => todoItem(t, drag, { compact: true, sameDay: true })).join('')}</ul>` : `<p class="drop-hint">${label}${w ? '으로' : '로'} 옮기기</p>`
+    return `<div class="when-sec when-${w || 'any'} ${its.length ? '' : 'is-empty'} ${split ? 'split' : ''}" data-when-drop="${w}"><p class="todo-when ${split ? '' : 'drag-only'}"><span class="wpill">${svg(P[WHEN_ICON[w]], 13, 2.2)}${label}</span>${
+      its.length ? `<span class="wcnt">${its.length}</span>` : ''
+    }</p>${
+      its.length ? `<ul class="list todos">${its.map((t) => todoItem(t, drag)).join('')}</ul>` : `<p class="drop-hint">${label}${w ? '으로' : '로'} 옮기기</p>`
     }</div>`;
-  }).join('')}</div>`;
+  }).join('');
 }
 
 function todoBody() {
@@ -754,29 +759,30 @@ function todoBody() {
             return `<button type="button" class="kf" data-action="todo-filter" data-val="${c.kind}" aria-pressed="${kind === c.kind}" style="--kfg:${k.fg};--kbg:${k.bg}">${svg(P[k.icon], 13, 2)}${k.label} <b>${c.n}</b></button>`;
           })
           .join('')}</div>`
-      : '<span class="todo-filter"></span>';
+      : `<span class="muted small">할 일 ${openCount}개</span>`;
   const keys = [...groups.map((g) => g.key), ...(done.length ? ['done'] : [])];
   const allOpen = keys.length && keys.every(isOpen);
-  // 추가 버튼 · 종류 필터 · 모두 접기를 한 줄에. 종류를 걸러 보는 중이면 그 종류로 추가해요
-  const addKind = kind ? ` data-kind="${kind}"` : '';
-  const kindAdds = Object.entries(S.TODO_KINDS)
-    .filter(([k]) => k !== 'etc')
-    .map(([k, v]) => `<button class="btn sm ghost" data-action="add-todo" data-kind="${k}"><span style="color:${v.fg};display:inline-flex">${svg(P[v.icon], 15, 2)}</span>${v.label}</button>`)
-    .join('');
   return `
-  <div class="todo-groups-h">
-    <button class="btn sm todo-add-btn" data-action="add-todo"${addKind} aria-label="${kind ? `${esc(S.TODO_KINDS[kind].label)} 할 일 추가` : '할 일 추가'}">${svg(P.plus, 14, 2.4)}할 일</button>
-    ${filters}${keys.length ? `<button class="link-btn tiny" data-action="todo-fold-all" data-val="${allOpen ? 0 : 1}" aria-label="${allOpen ? '모두 접기' : '모두 펼치기'}">${allOpen ? '접기' : '펼치기'}</button>` : ''}
+  <div class="todo-add" role="group" aria-label="할 일 추가">
+    <button class="btn sm" data-action="add-todo"${kind ? ` data-kind="${kind}"` : ''}>${svg(P.plus, 15, 2.4)}할 일</button>
+    ${Object.entries(S.TODO_KINDS)
+      .filter(([k]) => k !== 'etc')
+      .map(([k, v]) => `<button class="btn sm ghost" data-action="add-todo" data-kind="${k}"><span style="color:${v.fg};display:inline-flex">${svg(P[v.icon], 15, 2)}</span>${v.label}</button>`)
+      .join('')}
   </div>
   ${
     openCount || done.length
       ? `<div class="todo-groups">
+    <div class="todo-groups-h">${filters}${
+      keys.length ? `<button class="link-btn tiny" data-action="todo-fold-all" data-val="${allOpen ? 0 : 1}">${allOpen ? '모두 접기' : '모두 펼치기'}</button>` : ''
+    }</div>
+    ${openCount > 0 ? '<p class="hint tiny">왼쪽 손잡이(⋮⋮)를 끌어 다른 날로 옮길 수 있어요.</p>' : ''}
     ${all.filter((g) => g.items.length || PL.DROP_KEYS.includes(g.key)).map((g) => todoGroup(g.key, g.label, g.items, true)).join('')}
     ${done.length ? todoGroup('done', '끝낸 일', done) : ''}
   </div>`
       : ''
   }
-  ${openCount || kind ? '' : `<div class="empty">할 일이 없어요.<br>주말에 몰아서 밀프랩을 하거나, 전날 재료를 손질해 두면 평일 끼니가 쉬워져요.<div class="todo-add">${kindAdds}</div></div>`}`;
+  ${openCount || kind ? '' : `<div class="empty">할 일이 없어요.<br>주말에 몰아서 밀프랩을 하거나, 전날 재료를 손질해 두면 평일 끼니가 쉬워져요.</div>`}`;
 }
 
 function openTodo(id, preset = {}) {
