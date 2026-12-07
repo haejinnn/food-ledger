@@ -280,6 +280,31 @@ export function pantry() {
     .sort((a, b) => b.age - a.age);
 }
 
+// 냉장고 재료 거르기·정렬하기
+export const PANTRY_FILTERS = [
+  ['all', '전체'],
+  ['old', '오래된 것'],
+  ['low', '거의 다 씀'],
+];
+export const PANTRY_SORTS = [
+  ['old', '오래된 순'],
+  ['new', '최근 산 순'],
+  ['name', '이름순'],
+  ['left', '남은 양 적은 순'],
+];
+const leftRatio = (l) => (l.amount ? l.left / l.amount : 1);
+/** 오래된 것 = 산 지 7일 이상, 거의 다 씀 = 20% 이하 남음 */
+export function pantryView(lots, { filter = 'all', sort = 'old' } = {}) {
+  const f = filter === 'old' ? lots.filter((l) => l.age >= 7) : filter === 'low' ? lots.filter((l) => leftRatio(l) <= 0.2) : [...lots];
+  const by = {
+    old: (a, b) => b.age - a.age || a.name.localeCompare(b.name, 'ko'),
+    new: (a, b) => a.age - b.age || a.name.localeCompare(b.name, 'ko'),
+    name: (a, b) => a.name.localeCompare(b.name, 'ko') || b.age - a.age,
+    left: (a, b) => leftRatio(a) - leftRatio(b) || b.age - a.age,
+  };
+  return f.sort(by[sort] || by.old);
+}
+
 // ---- 대량 조리 ----
 // 열려 있는 동안은 '계획한 끼니 수'로 나누고, 끝나면 '실제로 먹은 끼니 수'로 다시 나눠요.
 export function batchInfo(b) {

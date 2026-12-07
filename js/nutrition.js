@@ -184,6 +184,103 @@ export function target() {
   return { kcal, c: (kcal * ratio[0]) / 400, p: (kcal * ratio[1]) / 400, f: (kcal * ratio[2]) / 900, ratio, auto: !Number(t.kcal) };
 }
 
+// ---- 모자란 영양소 채우기 ----
+export const MACRO_INFO = { c: { label: '탄수화물', per: 4 }, p: { label: '단백질', per: 4 }, f: { label: '지방', per: 9 } };
+
+/** 탄단지가 열량에서 차지하는 비율 (0~1) */
+export function energyShare(n) {
+  if (!n) return null;
+  const c = (Number(n.c) || 0) * 4;
+  const p = (Number(n.p) || 0) * 4;
+  const f = (Number(n.f) || 0) * 9;
+  const e = c + p + f;
+  return e ? { c: c / e, p: p / e, f: f / e } : null;
+}
+
+/**
+ * 오늘 먹은 것의 탄단지 비율이 목표 비율보다 5%p 넘게 모자란 영양소 (많이 모자란 순).
+ * 목표량(g)을 이미 채웠으면 빼요.
+ */
+export function macroGaps(n, t) {
+  const sh = energyShare(n);
+  if (!t || !sh) return [];
+  const want = { c: t.ratio[0] / 100, p: t.ratio[1] / 100, f: t.ratio[2] / 100 };
+  return ['p', 'c', 'f']
+    .map((k) => ({ k, label: MACRO_INFO[k].label, have: sh[k], want: want[k], short: want[k] - sh[k], need: Math.max(0, t[k] - (Number(n[k]) || 0)) }))
+    .filter((x) => x.short >= 0.05 && x.need >= 3)
+    .sort((a, b) => b.short - a.short);
+}
+
+// 냉장고에 알맞은 게 없을 때 권하는 음식과 한 번 먹는 양(g)
+const IDEAS = {
+  p: [['닭가슴살', 100], ['계란', 110, '2개'], ['두부', 150, '반 모'], ['참치', 100, '1캔'], ['그릭요거트', 150, '1컵'], ['고등어', 100]],
+  c: [['밥', 210, '1공기'], ['고구마', 150, '1개'], ['바나나', 120, '1개'], ['오트밀', 40], ['식빵', 80, '2장']],
+  f: [['견과', 25, '한 줌'], ['아보카도', 75, '반 개'], ['치즈', 20, '1장'], ['땅콩', 20]],
+};
+
+const r5 = (v) => Math.round(v / 5) * 5;
+// 한 번 먹어서 이만큼은 채워야 권해요 (양배추 200g으로 단백질 4g처럼 별 도움 안 되는 건 빼요)
+const MIN_ADD = { p: 7, c: 15, f: 5 };
+
+/** 재료 하나로 그 영양소를 채울 양: 1개 무게가 있으면 개수로, 아니면 g로 (적당한 한 번 양 안에서) */
+function portionFor(food, k, need, left, kind) {
+  const per = Number(food[k]) || 0;
+  if (!per) return null;
+  let g = (need / per) * 100;
+  const maxKcal = 300; // 한 번에 권하는 양은 300kcal까지
+  g = Math.min(g, (maxKcal / Math.max(1, Number(food.kcal) || 1)) * 100);
+  if (food.ea && (kind === 'ea' || kind === 'pt' || !kind)) {
+    let pcs = Math.max(1, Math.min(3, Math.round(g / food.ea)));
+    if (kind === 'ea' && left) pcs = Math.min(pcs, Math.floor(left) || 1);
+    return { grams: pcs * food.ea, text: `${pcs}개` };
+  }
+  g = Math.max(30, Math.min(200, r5(g)));
+  if ((kind === 'g' || kind === 'ml') && left) g = Math.min(g, r5(left) || left);
+  return { grams: g, text: kind === 'ml' ? `${g}ml` : `${g}g` };
+}
+
+/**
+ * 모자란 영양소를 채울 음식: 만들어 둔 음식과 냉장고 재료를 먼저 보고, 알맞은 게 없으면 일반 음식을 권해요.
+ * 그 영양소 비율이 지금 먹은 것보다 확실히 높은 것만 골라요.
+ * @returns {Array<{name, src: 'batch'|'fridge'|'idea', amount, add, kcal, id?}>}
+ */
+export function gapFoods(gap, { lots = [], batches = [] } = {}, limit = 3) {
+  const k = gap.k;
+  const rich = (n) => (energyShare(n) || {})[k] || 0;
+  const good = (n) => rich(n) >= Math.max(gap.want, gap.have + 0.1);
+  const out = [];
+  for (const b of batches) {
+    const left = b.info ? b.info.left : 0;
+    if (!b.nutr || !left) continue;
+    const per = addN(ZERO(), b.nutr, 1 / Math.max(1, Number(b.servings) || 1));
+    if (!good(per) || per[k] < MIN_ADD[k]) continue;
+    out.push({ name: b.menu, src: 'batch', id: b.id, amount: '1끼', add: Math.round(per[k]), kcal: Math.round(per.kcal), score: rich(per), age: b.info.age || 0 });
+  }
+  const seen = new Set();
+  for (const l of lots) {
+    const food = findFood(l.name);
+    if (!food || seen.has(food.name)) continue;
+    if (!good(food)) continue;
+    const pf = portionFor(food, k, gap.need, l.left, l.kind);
+    if (!pf) continue;
+    seen.add(food.name);
+    const m = pf.grams / 100;
+    if (food[k] * m < MIN_ADD[k]) continue;
+    out.push({ name: l.name, src: 'fridge', amount: pf.text, add: Math.round(food[k] * m), kcal: Math.round(food.kcal * m), score: rich(food), age: l.age || 0 });
+  }
+  // 그 영양소가 풍부한 순, 같으면 오래된 것부터
+  out.sort((a, b) => b.score - a.score || b.age - a.age);
+  if (out.length) return out.slice(0, limit).map(({ score, age, ...x }) => x);
+  const ideas = [];
+  for (const [name, grams, text] of IDEAS[k]) {
+    const food = matchIn(INGREDIENTS, norm(name));
+    if (!food || !good(food)) continue;
+    const m = grams / 100;
+    ideas.push({ name, src: 'idea', amount: text || `${grams}g`, add: Math.round(food[k] * m), kcal: Math.round(food.kcal * m) });
+  }
+  return ideas.slice(0, limit);
+}
+
 // ---- 운동 ----
 // 강도별 MET (가볍게 · 보통 · 힘들게). 소모 열량 = MET × 몸무게(kg) × 시간(h)
 export const WORKOUTS = [

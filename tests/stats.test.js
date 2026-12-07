@@ -126,3 +126,20 @@ test('가격 비교: 같은 품목을 단가로 비교해 가장 싼 곳을 찾�
   assert.equal(milk.unit, '100ml');
   assert.deepEqual(milk.stores.map((s) => s.store), ['쿠팡', '마트']);
 });
+
+test('남은 재료 거르기·정렬', () => {
+  const lots = [
+    { name: '우유', age: 2, left: 100, amount: 1000 },
+    { name: '계란', age: 9, left: 20, amount: 30 },
+    { name: '양파', age: 9, left: 900, amount: 1000 },
+    { name: '두부', age: 0, left: 300, amount: 300 },
+  ];
+  const names = (o) => T.pantryView(lots, o).map((l) => l.name);
+  assert.deepEqual(names({}), ['계란', '양파', '우유', '두부']);
+  assert.deepEqual(names({ sort: 'new' }), ['두부', '우유', '계란', '양파']);
+  assert.deepEqual(names({ sort: 'name' }), ['계란', '두부', '양파', '우유']);
+  assert.deepEqual(names({ sort: 'left' }), ['우유', '계란', '양파', '두부']);
+  assert.deepEqual(names({ filter: 'old' }), ['계란', '양파']);
+  assert.deepEqual(names({ filter: 'low' }), ['우유']);
+  assert.equal(lots[0].name, '우유'); // 원래 목록은 그대로
+});

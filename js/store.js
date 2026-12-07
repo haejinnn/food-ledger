@@ -146,6 +146,7 @@ function normalize(d) {
     batches: Array.isArray(out.batches) ? out.batches : [],
     workouts: Array.isArray(out.workouts) ? out.workouts : [],
     foods: Array.isArray(out.foods) ? out.foods : [],
+    todos: Array.isArray(out.todos) ? out.todos : [],
     prefs: {
       budget: 300000,
       handle: '',
@@ -282,6 +283,16 @@ export const getWorkout = (id) => workouts().find((w) => w.id === id);
 export const foods = () => data.foods.filter((f) => !f.deleted);
 export const getMeal = (id) => meals().find((m) => m.id === id);
 export const getPurchase = (id) => purchases().find((p) => p.id === id);
+export const todos = () => data.todos.filter((t) => !t.deleted);
+export const getTodo = (id) => todos().find((t) => t.id === id);
+
+// 준비할 일 종류
+export const TODO_KINDS = {
+  prep: { label: '밀프랩', hint: '여러 끼를 한 번에 만들어 두기' },
+  ready: { label: '손질·준비', hint: '채소 손질, 해동, 도시락 싸기' },
+  shop: { label: '장보기', hint: '사러 갈 것' },
+  etc: { label: '기타', hint: '' },
+};
 
 export function upsert(kind, rec) {
   const list = data[kind];
@@ -308,7 +319,7 @@ export function remove(kind, id) {
 
 export function removeAll() {
   const now = Date.now();
-  for (const kind of ['meals', 'purchases', 'batches', 'workouts']) {
+  for (const kind of ['meals', 'purchases', 'batches', 'workouts', 'todos']) {
     data[kind] = data[kind].map((r) => (r.deleted ? r : { id: r.id, createdAt: r.createdAt, deleted: true, updatedAt: now }));
   }
   save();
@@ -361,7 +372,7 @@ function mergeCore(incoming) {
   const r = normalize(incoming);
   let changed = false;
   const dropped = []; // 다른 기기에서 지웠거나 바꾼 끼니 사진 → 이 기기에서도 정리
-  for (const kind of ['meals', 'purchases', 'templates', 'batches', 'workouts', 'foods']) {
+  for (const kind of ['meals', 'purchases', 'templates', 'batches', 'workouts', 'foods', 'todos']) {
     const map = new Map(data[kind].map((x) => [x.id, x]));
     for (const rec of r[kind]) {
       if (!rec || !rec.id) continue;

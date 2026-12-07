@@ -434,3 +434,50 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .batch-nutr { border-top: 1px dashed var(--line); padding-top: 10px; margin-top: 4px; }
 .batch-nutr h3 { margin: 0; font-size: 14px; }
 .hint.center { text-align: center; }
+
+/* 준비할 일 */
+.todos > li.todo { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 10px; }
+.todo .tick { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.6px solid var(--field); background: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: #fff; padding: 0; }
+.todo .tick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+.todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; background: none; border: 0; padding: 2px 0; cursor: pointer; }
+.todo-main .title { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-main .meta { font-size: 11.5px; color: var(--muted); }
+.todo-main .meta.warn { color: var(--warn); }
+.todo.done .title { text-decoration: line-through; color: var(--muted); }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+/* 모자란 영양소 채우기 */
+.gap-box { display: flex; flex-direction: column; gap: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.gap-h { margin: 0; font-size: 13px; line-height: 1.5; }
+.gap-h small { display: block; font-size: 11.5px; }
+.gap-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.gap-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.gap-list .grow { flex: 1; min-width: 0; }
+.gap-list small { font-size: 11px; }
+.gap-list .src { flex: none; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 8px; background: var(--soft); color: var(--muted); }
+.gap-list .src.fridge { background: #E4F1E8; color: #22663F; }
+.gap-list .src.batch { background: #FBE9DC; color: #9A4510; }
+
+/* 남은 재료: 보기 방식 · 거르기 · 정렬 */
+.pantry-h h2 small { font-size: 12px; font-weight: 500; }
+.seg-icons { display: flex; gap: 2px; }
+.seg-icons .icon-btn[aria-pressed="true"] { color: var(--ink); background: var(--soft); border-radius: 10px; }
+.pantry-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pill.sm { min-height: 30px; padding: 0 10px; font-size: 11.5px; }
+.sm-select { width: auto; height: 34px; font-size: 12.5px; padding: 0 8px; }
+.pantry-rows { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.pantry-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto 52px 32px; align-items: center; gap: 8px; padding: 4px 6px 4px 14px; min-height: 42px; font-size: 13px; }
+.pantry-rows li + li { border-top: 1px solid var(--line2); }
+.pantry-rows .nm { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pantry-rows .age { font-size: 11px; color: var(--muted); text-align: right; }
+.pantry-rows li.old .age { color: var(--warn); font-weight: 700; }
+.pantry-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.pantry-grid li { position: relative; display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 10px 8px; min-height: 96px; }
+.pantry-grid li.old { border-color: #F0C9A8; background: #FFFBF6; }
+.pantry-grid .nm { font-size: 13px; line-height: 1.3; padding-right: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pantry-grid .left { font-size: 15px; font-weight: 700; margin-top: auto; }
+.pantry-grid .age { font-size: 10.5px; color: var(--muted); }
+.pantry-grid li.old .age { color: var(--warn); font-weight: 700; }
+.pantry-grid li.old .meter i { background: #E8975A; }
+.tile-done { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: #fff; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
