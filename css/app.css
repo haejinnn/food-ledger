@@ -727,3 +727,17 @@ fieldset > .seg + .hint, .field > .serv-row + .hint { margin-top: 8px; }
 .serv-row .icon-btn { width: 48px; height: 48px; border-radius: var(--r-md); border: 1px solid var(--field); background: var(--card); font-size: var(--t-xl); }
 .serv-row .input { width: 100%; height: 48px; text-align: center; font-weight: 700; }
 .serv-row .per { grid-column: 1 / -1; margin-left: 0; text-align: right; }
+
+/* 할 일 끌어서 다른 날로 옮기기 */
+.todo-drag { flex: none; width: 20px; margin: 0 -4px 0 -6px; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; color: #B8BFB9; cursor: grab; touch-action: none; position: relative; }
+.todo-drag::after { content: ''; position: absolute; inset: -4px -6px; }
+.todo-group.is-empty { display: none; }
+.todo-groups.dragging .todo-group.is-empty { display: block; }
+.todo-groups.dragging { user-select: none; -webkit-user-select: none; }
+.todo-groups.dragging .todo-group[data-drop] { outline: 1.5px dashed var(--line); outline-offset: -1px; border-radius: var(--r-md); }
+.todo-groups.dragging .todo-group.drop-over { outline: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.drop-hint { margin: 0 4px 8px; padding: 12px; font-size: var(--t-xs); color: var(--muted); text-align: center; }
+li.todo.drag-src { opacity: .35; }
+.todo-ghost { position: fixed; z-index: 60; margin: 0; list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 12px; min-height: 56px; background: var(--card); border-radius: var(--r-md); box-shadow: 0 10px 24px rgba(0, 0, 0, .18); pointer-events: none; transform: scale(1.02); }
+.todo-ghost .todo-drag { cursor: grabbing; }
+.hint.tiny { font-size: var(--t-xs); margin: 0 0 4px; }

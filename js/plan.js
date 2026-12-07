@@ -24,11 +24,35 @@ export function todoGroups(today, list = todos()) {
     ['later', '나중에', (t) => t.date > week],
     ['someday', '날짜 없음', (t) => !t.date],
   ].map(([key, label, fn]) => ({ key, label, items: open.filter(fn) }));
+  const all = groups;
   const done = list
     .filter((t) => t.done)
     .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0))
     .slice(0, 20);
-  return { groups: groups.filter((g) => g.items.length), done, openCount: open.length };
+  return { groups: groups.filter((g) => g.items.length), all, done, openCount: open.length };
+}
+
+/** 끌어다 놓을 수 있는 묶음 (지난 일·끝낸 일에는 놓을 수 없어요) */
+export const DROP_KEYS = ['today', 'tomorrow', 'week', 'later', 'someday'];
+
+/**
+ * 할 일을 다른 묶음으로 옮길 때 새 날짜. 이미 그 묶음에 맞는 날짜면 그대로 둬요.
+ * 이번 주 → 이번 주말(내일이 주말이면 모레), 나중에 → 다음 주 오늘, 날짜 없음 → ''
+ * @returns {string|null} 놓을 수 없는 묶음이면 null
+ */
+export function groupDate(key, today, current = '') {
+  const tomorrow = addDays(today, 1);
+  const week = addDays(today, 6);
+  if (key === 'today') return today;
+  if (key === 'tomorrow') return tomorrow;
+  if (key === 'week') {
+    if (current > tomorrow && current <= week) return current;
+    const w = weekendOf(today);
+    return w > tomorrow ? w : addDays(today, 2);
+  }
+  if (key === 'later') return current > week ? current : addDays(today, 7);
+  if (key === 'someday') return '';
+  return null;
 }
 
 /** 홈 화면에 보여 줄 할 일: 끝내지 않은 일 중 모레까지 할 일과 날짜 없는 일 */

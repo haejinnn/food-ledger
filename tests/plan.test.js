@@ -121,3 +121,17 @@ test('설정에서 값을 undefined로 주면 지워져요 (탭 순서 기본값
   S.setSettings({ ordersOrder: undefined });
   assert.equal('ordersOrder' in S.getSettings(), false);
 });
+
+test('끌어서 옮기기: 묶음별 새 날짜, 이미 맞는 날짜면 그대로', () => {
+  // TODAY = 2026-12-09 수요일
+  assert.equal(PL.groupDate('today', TODAY, ''), TODAY);
+  assert.equal(PL.groupDate('tomorrow', TODAY, ''), '2026-12-10');
+  assert.equal(PL.groupDate('week', TODAY, ''), '2026-12-12');
+  assert.equal(PL.groupDate('week', TODAY, '2026-12-13'), '2026-12-13');
+  assert.equal(PL.groupDate('week', '2026-12-11', ''), '2026-12-13'); // 금요일: 내일이 토요일이면 모레
+  assert.equal(PL.groupDate('later', TODAY, ''), '2026-12-16');
+  assert.equal(PL.groupDate('later', TODAY, '2026-12-30'), '2026-12-30');
+  assert.equal(PL.groupDate('someday', TODAY, TODAY), '');
+  assert.equal(PL.groupDate('overdue', TODAY, ''), null);
+  assert.equal(PL.groupDate('done', TODAY, ''), null);
+});

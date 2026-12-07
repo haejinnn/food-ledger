@@ -48,6 +48,7 @@ const P = {
   pot: '<path d="M4 10h16v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"/><path d="M2 10h20M9 7c0-1.5 1.3-2.5 3-2.5s3 1 3 2.5"/>',
   knife: '<path d="M4 20l8.5-8.5"/><path d="M12.5 11.5L20 4c.8 3.4-.6 6.6-3.6 8.4l-3.9-.9z"/>',
   checklist: '<path d="M10 6h10M10 12h10M10 18h10M4 6l1.2 1.2L7.5 5M4 12l1.2 1.2 2.3-2.2M4 18l1.2 1.2 2.3-2.2"/>',
+  grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   rows: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/>',
 };
 const STAR =
@@ -626,14 +627,15 @@ function dueLabel(date) {
   if (date < t) return `${T.shortDay(date)} · 지남`;
   return T.shortDay(date);
 }
-function todoItem(t) {
+function todoItem(t, drag = false) {
   const bits = [PL.kindLabel(t.kind)];
   if (t.kind === 'prep' && Number(t.servings)) bits.push(`${Number(t.servings)}끼`);
   if (t.date) bits.push(dueLabel(t.date));
   if (t.repeat === 'weekly') bits.push('매주');
   const late = !t.done && t.date && t.date < T.today();
   const k = S.TODO_KINDS[t.kind] || S.TODO_KINDS.etc;
-  return `<li class="todo ${t.done ? 'done' : ''}">
+  return `<li class="todo ${t.done ? 'done' : ''}" data-id="${esc(t.id)}">
+    ${drag && !t.done ? `<span class="todo-drag" data-no-swipe title="끌어서 다른 날로 옮기기" aria-hidden="true">${svg(P.grip, 16, 2.4)}</span>` : ''}
     <span class="todo-ic" style="background:${k.bg};color:${k.fg}" aria-hidden="true">${svg(P[k.icon], 16, 1.9)}</span>
     <button class="todo-main plain" data-action="edit-todo" data-id="${esc(t.id)}">
       <span class="title">${esc(t.title)}</span>
@@ -661,11 +663,16 @@ function homeTodos() {
   return `<section class="sec">${head}<ul class="list todos">${items.map(todoItem).join('')}</ul>${more ? `<a class="more-link" href="#orders" data-action="goto-todo">${more}개 더 보기 ›</a>` : ''}</section>`;
 }
 
-const todoGroup = (key, label, items) =>
-  `<details class="todo-group" data-fold="${key}" ${isOpen(key) ? 'open' : ''}><summary><span>${label}</span><span class="cnt">${items.length}</span></summary><ul class="list todos">${items.map(todoItem).join('')}</ul></details>`;
+// 할 일 탭에서는 손잡이를 끌어 다른 묶음(날짜)으로 옮길 수 있어요. 빈 묶음은 끄는 동안에만 보여요.
+const todoGroup = (key, label, items, drag = false) => {
+  const drop = drag && PL.DROP_KEYS.includes(key);
+  return `<details class="todo-group ${items.length ? '' : 'is-empty'}" data-fold="${key}" ${drop ? `data-drop="${key}"` : ''} ${isOpen(key) ? 'open' : ''}><summary><span>${label}</span><span class="cnt">${items.length}</span></summary>${
+    items.length ? `<ul class="list todos">${items.map((t) => todoItem(t, drag)).join('')}</ul>` : '<p class="drop-hint">여기에 놓으면 옮겨져요</p>'
+  }</details>`;
+};
 
 function todoBody() {
-  const { groups, done, openCount } = PL.todoGroups(T.today());
+  const { groups, all, done, openCount } = PL.todoGroups(T.today());
   const keys = [...groups.map((g) => g.key), ...(done.length ? ['done'] : [])];
   const allOpen = keys.length && keys.every(isOpen);
   return `
@@ -682,7 +689,8 @@ function todoBody() {
     <div class="todo-groups-h"><span class="muted small">할 일 ${openCount}개</span>${
       keys.length ? `<button class="link-btn tiny" data-action="todo-fold-all" data-val="${allOpen ? 0 : 1}">${allOpen ? '모두 접기' : '모두 펼치기'}</button>` : ''
     }</div>
-    ${groups.map((g) => todoGroup(g.key, g.label, g.items)).join('')}
+    ${openCount > 0 ? '<p class="hint tiny">왼쪽 손잡이(⋮⋮)를 끌어 다른 날로 옮길 수 있어요.</p>' : ''}
+    ${all.filter((g) => g.items.length || PL.DROP_KEYS.includes(g.key)).map((g) => todoGroup(g.key, g.label, g.items, true)).join('')}
     ${done.length ? todoGroup('done', '끝낸 일', done) : ''}
   </div>`
       : ''
@@ -3755,6 +3763,87 @@ view.addEventListener(
   { passive: true },
 );
 view.addEventListener('touchcancel', () => (swipe = null), { passive: true });
+
+// 할 일 끌어서 옮기기: 손잡이를 누른 채 다른 묶음(오늘·내일·이번 주·나중에·날짜 없음) 위에 놓으면 날짜가 바뀌어요
+let drag = null;
+function dragOver(x, y) {
+  const g = document.elementFromPoint(x, y)?.closest('.todo-group[data-drop]');
+  const key = g ? g.dataset.drop : null;
+  if (key === drag.over) return;
+  drag.box.querySelectorAll('.drop-over').forEach((el) => el.classList.remove('drop-over'));
+  if (g && key !== drag.from) g.classList.add('drop-over');
+  drag.over = key;
+}
+function dragScroll() {
+  if (!drag) return;
+  const edge = 90;
+  const y = drag.y;
+  const bottom = window.innerHeight - 150; // 아래 탭·빠른 기록 바에 가리지 않게
+  const v = y < edge ? -Math.ceil((edge - y) / 6) : y > bottom ? Math.ceil((y - bottom) / 6) : 0;
+  if (v) {
+    window.scrollBy(0, v);
+    dragOver(drag.x, drag.y);
+  }
+  drag.raf = requestAnimationFrame(dragScroll);
+}
+function endDrag(drop) {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  cancelAnimationFrame(d.raf);
+  d.ghost.remove();
+  d.li.classList.remove('drag-src');
+  d.box.classList.remove('dragging');
+  d.box.querySelectorAll('.drop-over').forEach((el) => el.classList.remove('drop-over'));
+  if (!drop || !d.over || d.over === d.from) return;
+  const t = S.getTodo(d.id);
+  if (!t) return;
+  const date = PL.groupDate(d.over, T.today(), t.date || '');
+  if (date === null || date === (t.date || '')) return;
+  const before = structuredClone(t);
+  S.upsert('todos', { ...t, date });
+  // 옮긴 묶음이 접혀 있으면 펼쳐서 바로 보이게 해요
+  if (!isOpen(d.over)) S.setSettings({ todoFold: { ...todoFold(), [d.over]: true } });
+  const label = date ? (date === T.today() ? '오늘' : date === T.addDays(T.today(), 1) ? '내일' : T.shortDay(date)) : '날짜 없음';
+  undoToast(`${label}${date ? '로' : '으로'} 옮겼어요`, () => {
+    S.upsert('todos', before);
+    toast('되돌렸어요');
+  });
+}
+view.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('.todo-drag');
+  if (!h || e.button > 0 || drag) return;
+  const li = h.closest('li.todo');
+  const box = h.closest('.todo-groups');
+  if (!li || !box) return;
+  e.preventDefault();
+  // 알림이 놓을 자리를 가리지 않게 닫아요
+  clearTimeout(toastTimer);
+  toastEl().classList.remove('show', 'has-undo');
+  finishUndo();
+  const r = li.getBoundingClientRect();
+  const ghost = li.cloneNode(true);
+  ghost.classList.add('todo-ghost');
+  ghost.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px`;
+  document.body.append(ghost);
+  li.classList.add('drag-src');
+  box.classList.add('dragging');
+  drag = { id: li.dataset.id, from: li.closest('.todo-group').dataset.fold, li, box, ghost, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, over: null, raf: 0 };
+  try {
+    h.setPointerCapture(e.pointerId);
+  } catch {}
+  drag.raf = requestAnimationFrame(dragScroll);
+});
+view.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+  drag.ghost.style.top = `${e.clientY - drag.dy}px`;
+  dragOver(e.clientX, e.clientY);
+});
+view.addEventListener('pointerup', () => endDrag(true));
+view.addEventListener('pointercancel', () => endDrag(false));
+window.addEventListener('blur', () => endDrag(false));
 
 // ---------- 데이터 변경 · 동기화 ----------
 const FULL_MSG = '저장 공간이 가득 차 이 기기에 저장하지 못했어요. 설정 › 데이터에서 백업해 주세요.';
