@@ -468,7 +468,7 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .pill.sm { min-height: 30px; padding: 0 10px; font-size: 11.5px; }
 .sm-select { width: auto; height: 34px; font-size: 12.5px; padding: 0 8px; }
 .pantry-rows { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-.pantry-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto 52px 32px; align-items: center; gap: 8px; padding: 4px 6px 4px 14px; min-height: 42px; font-size: 13px; }
+.pantry-rows li { display: grid; grid-template-columns: minmax(0, 1fr) 64px 58px 46px 32px; align-items: center; gap: 8px; padding: 4px 6px 4px 14px; min-height: 42px; font-size: 13px; }
 .pantry-rows li + li { border-top: 1px solid var(--line2); }
 .pantry-rows .nm { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pantry-rows .age { font-size: 11px; color: var(--muted); text-align: right; }
@@ -550,3 +550,34 @@ textarea.input { height: auto; min-height: 72px; padding: 12px 14px; resize: ver
 .online-food { display: flex; flex-direction: column; gap: 6px; }
 .online-food .btn { align-self: flex-start; gap: 4px; }
 .online-food small { font-size: 11px; line-height: 1.5; }
+
+/* 재료 줄: 산 용량을 모를 때 적는 칸 */
+.ing-size { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); padding: 2px 0 6px; }
+.ing-size[hidden] { display: none; }
+.ing-size label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.ing-size .input { width: 96px; height: 36px; font-size: 13px; text-align: right; }
+
+/* 영양: 음식·재료별로 */
+.nutr-break { list-style: none; margin: 2px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.nutr-break:empty { display: none; }
+.nutr-break li { background: var(--card); border: 1px solid var(--line2); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
+.nutr-break li.hint { background: none; border: 0; padding: 0; }
+.nutr-break li.none { opacity: .75; }
+.nb-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.nb-name { min-width: 0; display: flex; flex-direction: column; }
+.nb-name b { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-name em { font-style: normal; font-size: 11px; color: var(--muted); }
+.nb-kcal { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.nutr-break li.none .nb-kcal { font-weight: 500; color: var(--warn); font-size: 11.5px; }
+.nb-bar { height: 4px; background: #ECE9E1; border-radius: 2px; overflow: hidden; }
+.nb-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.nb-mac { display: flex; gap: 10px; font-size: 11px; color: var(--muted); }
+.nb-mac .pct { margin-left: auto; }
+
+/* 냉장고 쓴 양 숫자 */
+.pantry-rows li.head { min-height: 30px; font-size: 10.5px; color: var(--muted); background: var(--line2); }
+.pantry-rows li.head span:not(:first-child) { text-align: right; }
+.pantry-rows .usedc { text-align: right; font-size: 12.5px; line-height: 1.2; }
+.pantry-rows .usedc small.used { display: block; }
+.pantry-grid .left small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
+.pantry-grid .tile-used { font-size: 11px; color: var(--ink); }

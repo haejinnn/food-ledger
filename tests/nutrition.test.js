@@ -189,3 +189,29 @@ test('온라인 찾기: Open Food Facts 결과를 100g당 값으로 바꿔요', 
     globalThis.fetch = real;
   }
 });
+
+test('산 용량을 몰라도 쓴 양을 g으로 적으면 영양을 계산해요', () => {
+  freshUser();
+  assert.equal(N.ingNutr({ name: '닭가슴살', used: 150 }).kcal, 106 * 1.5);
+  assert.equal(N.ingNutr({ name: '닭가슴살' }), null);
+});
+
+test('끼니 영양을 음식·재료별로 나눠 보여 줘요', () => {
+  freshUser();
+  const b = S.upsert('batches', { date: '2026-12-01', menu: '카레', servings: 4, nutr: { kcal: 2000, c: 200, p: 80, f: 60 } });
+  const rows = N.mealBreakdown({
+    batchId: b.id,
+    type: 'home',
+    ingredients: [{ name: '계란', size: '30구', used: 2 }, { name: '닭가슴살', used: 100 }, { name: '모르는것', size: '1개' }, { name: '쌀' }],
+    dishes: [{ name: '김치찌개', amt: 0.5 }, { name: '올리브유', ing: true, g: 10 }],
+  });
+  assert.deepEqual(rows.map((x) => [x.src, x.name, x.amount, x.n ? x.n.kcal : x.why]), [
+    ['batch', '카레', '1끼', 500],
+    ['ing', '계란', '2개', Math.round(136 * 1.1)],
+    ['ing', '닭가슴살', '100g', 106],
+    ['ing', '모르는것', '1개 전부', 'food'],
+    ['ing', '쌀', '', 'qty'],
+    ['dish', '김치찌개', '0.5그릇', 125],
+    ['extra', '올리브유', '10g', 92],
+  ]);
+});

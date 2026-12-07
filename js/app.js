@@ -113,20 +113,22 @@ function removeWithUndo(kind, id, msg, after) {
   if (!orig) return;
   const copy = structuredClone(orig);
   const photo = kind === 'meals' && copy.photo ? copy.photo : null;
-  if (photo) S.holdPhoto(photo); // 되돌릴 수 있는 동안은 사진을 남겨 둬요
+  const pid = S.activeId(); // 그 사이 사용자를 바꿔도 지운 사람 기준으로 정리해요
+  if (photo) S.holdPhoto(photo, pid); // 되돌릴 수 있는 동안은 사진을 남겨 둬요
   S.remove(kind, id);
   if (after) after();
   undoToast(
     msg,
     () => {
-      if (photo) S.releasePhoto(photo, false);
+      if (S.activeId() !== pid) return toast('다른 사용자로 바뀌어서 되돌릴 수 없어요');
+      if (photo) S.releasePhoto(photo, false, pid);
       S.upsert(kind, copy);
       if (kind === 'meals' && copy.batchId) settleBatch(copy.batchId);
       toast('되돌렸어요');
     },
     () => {
       // 되돌릴 수 없게 된 뒤에야 사진을 지워요 (다른 끼니가 쓰고 있으면 남겨요)
-      if (photo) S.releasePhoto(photo, true).then(() => Sync.schedule());
+      if (photo) S.releasePhoto(photo, true, pid).then(() => Sync.schedule());
     },
   );
 }
@@ -604,9 +606,10 @@ function completeTodo(id, extra = {}, quiet = false) {
   const t = S.getTodo(id);
   if (!t || t.done) return;
   const before = structuredClone(t);
-  S.upsert('todos', { ...t, done: true, doneAt: Date.now(), ...extra });
   const nx = PL.nextRepeat(t, T.today());
   const created = nx ? S.upsert('todos', nx) : null;
+  // 다음 주 할 일을 기억해 두면, 나중에 '다시 할 일로' 되돌릴 때 함께 지울 수 있어요
+  S.upsert('todos', { ...t, done: true, doneAt: Date.now(), ...(created ? { nextId: created.id } : {}), ...extra });
   if (quiet) return;
   undoToast(created ? `끝냈어요 · 다음 할 날 ${T.shortDay(created.date)}` : '끝냈어요', () => {
     S.upsert('todos', before);
@@ -619,9 +622,9 @@ function completeTodo(id, extra = {}, quiet = false) {
 // 내역 화면의 탭: 옆으로 밀어서(스와이프) 넘길 수도 있어요
 // 순서는 설정에서 바꿀 수 있고, 이 기기에 기억해요
 const ORDER_TABS = [
-  ['todo', '준비할 일', '준비할 일'],
-  ['pantry', '냉장고', '냉장고'],
   ['list', '지출 내역', '장보기·지출'],
+  ['pantry', '냉장고', '냉장고'],
+  ['todo', '준비할 일', '준비할 일'],
   ['price', '가격 비교', '가격 비교'],
 ];
 function orderTabs() {
@@ -779,10 +782,13 @@ function lotCard(l) {
     ${doneBtn(l)}
   </li>`;
 }
+// 쓴 양 숫자: '4개 · 13%' (양을 모르는 재료는 –)
+const usedCell = (l) => (l.kind === 'pt' ? '–' : l.used > 0 ? `${esc(T.amountText(l.used, l.kind, l.unit))}<small class="used">${usedPct(l)}%</small>` : '0<small class="used">0%</small>');
 function lotRow(l) {
   return `<li class="${l.age >= 7 ? 'old' : ''}">
     <button class="nm plain" ${lotBtn(l)}>${esc(l.name)}</button>
-    <span class="num left">${lotAmount(l, false)}${l.kind !== 'pt' && l.used > 0 ? `<small class="used">${usedPct(l)}% 씀</small>` : ''}</span>
+    <span class="num left">${lotAmount(l, false)}</span>
+    <span class="num usedc">${usedCell(l)}</span>
     <span class="age">${lotAge(l)}</span>
     ${doneBtn(l, 'icon-btn plain sm', svg(P.check, 16, 2))}
   </li>`;
@@ -792,9 +798,10 @@ function lotTile(l) {
     ${doneBtn(l, 'tile-done', svg(P.check, 14, 2.2))}
     <button class="tile-open plain" ${lotBtn(l)}>
       <b class="nm">${esc(l.name)}</b>
-      <span class="num left">${lotAmount(l, false)}</span>
+      <span class="num left">${lotAmount(l, false)} <small>남음</small></span>
       <span class="meter"><i style="width:${lotPct(l)}%"></i></span>
-      <span class="age">${lotAge(l)}${l.kind !== 'pt' && l.used > 0 ? ` · ${usedPct(l)}% 씀` : ''}</span>
+      <span class="tile-used">${l.kind === 'pt' ? '쓴 양 –' : `${esc(T.amountText(l.used, l.kind, l.unit))} 씀 · ${usedPct(l)}%`}</span>
+      <span class="age">${lotAge(l)}</span>
     </button>
   </li>`;
 }
@@ -809,7 +816,7 @@ function renderPantry() {
   const old = all.filter((l) => l.age >= 7).length;
   const list =
     pp.view === 'rows'
-      ? `<ul class="pantry-rows">${lots.map(lotRow).join('')}</ul>`
+      ? `<ul class="pantry-rows"><li class="head" aria-hidden="true"><span>재료</span><span>남음</span><span>씀</span><span>산 날</span><span></span></li>${lots.map(lotRow).join('')}</ul>`
       : pp.view === 'grid'
         ? `<ul class="pantry-grid">${lots.map(lotTile).join('')}</ul>`
         : `<ul class="pantry">${lots.map(lotCard).join('')}</ul>`;
@@ -1514,7 +1521,13 @@ function guessMeal() {
 }
 const ingCost = (list) => Math.round(T.sum(list, T.ingCost));
 
+// 알림은 시트가 열려 있으면 시트 안으로 옮겨 보여 줘요. 시트 내용을 바꾸거나 비우기 전에 밖으로 빼 둬야 사라지지 않아요.
+function rescueToast() {
+  const t = document.getElementById('toast');
+  if (t && t.parentElement !== document.body) document.body.appendChild(t);
+}
 function openSheet(html) {
+  rescueToast();
   sheet.innerHTML = html;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
@@ -1526,6 +1539,7 @@ sheet.addEventListener('close', () => {
   if (F && F.photoURL) URL.revokeObjectURL(F.photoURL);
   if (F && F.scans) F.scans.forEach((s) => URL.revokeObjectURL(s.url));
   F = null;
+  rescueToast();
   sheet.innerHTML = '';
 });
 
@@ -1624,6 +1638,7 @@ function openMeal(id) {
     <section class="nutr-box" id="nutr-box">
       <div class="row"><h3>영양</h3><span class="nutr-sum num" id="nutr-sum"></span></div>
       <p class="hint" id="nutr-src"></p>
+      <ul class="nutr-break" id="nutr-break" aria-label="음식·재료별 영양"></ul>
       <div id="nutr-unknown"></div>
       <div id="food-new"></div>
       <div class="dish-list" id="dish-list"></div>
@@ -1661,21 +1676,23 @@ function openMeal(id) {
 }
 
 const sizeUnit = (s) => (s ? (s.kind === 'ea' ? s.unit : s.kind) : '');
+// 산 용량을 모르는데 쓴 양(g)만 적었으면 재료비를 나눌 수 없어 비워 둬요 (산 용량을 적으면 계산돼요)
 const ingCostText = (it) => (Number(it.price) ? won(T.ingCost(it)) : '');
 
 function ingRow(it, i) {
   const s = T.parseSize(it.size);
-  // 용량을 알면 쓴 양을 g·ml·개로, 모르면 산 양 중 비율로 고릅니다
-  const use = s
-    ? `<span class="cell use-cell"><input class="input num" data-ing="used" inputmode="decimal" value="${it.used ? esc(String(it.used)) : ''}" placeholder="전부" aria-label="쓴 양 (${sizeUnit(s)})"><i>${esc(sizeUnit(s))}</i><small data-cost>${ingCostText(it)}</small></span>`
-    : `<span class="cell"><select class="input" data-ing="portion" aria-label="사용량">${PORTIONS.map(
-        ([v, l]) => `<option value="${v}" ${Math.abs((Number(it.portion) || 1) - v) < 1e-6 ? 'selected' : ''}>${l}</option>`,
-      ).join('')}</select><small data-cost>${ingCostText(it)}</small></span>`;
+  // 쓴 양은 언제나 숫자로 적어요: 용량을 알면 그 단위(g·ml·개), 모르면 g.
+  // 비워 두면 전부 쓴 것으로 봐요. 예전에 1/2처럼 고른 기록은 그 비율을 안내 글자로 보여 줘요.
+  const unit = s ? sizeUnit(s) : 'g';
+  const old = !Number(it.used) && Number(it.portion) && Math.abs(Number(it.portion) - 1) > 1e-6 ? (PORTIONS.find(([v]) => Math.abs(v - Number(it.portion)) < 1e-6) || [])[1] : '';
+  const use = `<span class="cell use-cell"><input class="input num" data-ing="used" inputmode="decimal" value="${it.used ? esc(String(it.used)) : ''}" placeholder="${esc(old || '전부')}" aria-label="쓴 양 (${unit})"><i>${esc(unit)}</i><small data-cost>${ingCostText(it)}</small></span>`;
+  const sizeLine = `<div class="ing-size" ${s || !Number(it.used) ? 'hidden' : ''}><label>산 용량 <input class="input" data-ing="size" value="${esc(it.size || '')}" placeholder="예) 500g" maxlength="20" aria-label="산 용량"></label><span>지금은 산 가격 전체로 계산돼요. 적으면 쓴 만큼만 계산해요</span></div>`;
   return `<div class="ing" data-i="${i}">
     <input class="input" data-ing="name" list="dl-groc" value="${esc(it.name)}" placeholder="재료" aria-label="재료 이름" maxlength="40">
     <span class="cell"><input class="input num" data-ing="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="가격" aria-label="산 가격"><small>${esc(it.size || '')}</small></span>
     ${use}
     <button type="button" class="icon-btn plain sm" data-action="del-ing" aria-label="재료 삭제">${svg(P.close, 14)}</button>
+    ${sizeLine}
   </div>`;
 }
 
@@ -1810,6 +1827,27 @@ function renderFoodNew() {
   $('[data-fn="kcal"]', box).focus();
 }
 
+// 음식·재료가 각각 얼마나인지: 칼로리 비중 막대와 탄·단·지
+const BREAK_TAG = { batch: '만들어 둔 음식', ing: '재료', dish: '음식', extra: '더한 재료' };
+function renderBreakdown(d, r) {
+  const box = $('#nutr-break', sheet);
+  if (!box) return;
+  const rows = N.mealBreakdown(d);
+  if (!rows.length) return (box.innerHTML = '');
+  const total = rows.reduce((a, x) => a + (x.n ? x.n.kcal : 0), 0);
+  box.innerHTML =
+    (r && r.src === 'manual' ? '<li class="hint">직접 적은 값을 쓰고 있어요. 아래는 참고용 계산이에요.</li>' : '') +
+    rows
+      .map((x) => {
+        const pct = x.n && total ? Math.round((x.n.kcal / total) * 100) : 0;
+        return `<li class="${x.n ? '' : 'none'}">
+        <div class="nb-top"><span class="nb-name"><b>${esc(x.name)}</b><em>${BREAK_TAG[x.src]}${x.amount ? ` · ${esc(x.amount)}` : ''}</em></span><span class="num nb-kcal">${x.n ? `${fmt(x.n.kcal) || 0}kcal` : x.why === 'qty' ? '양 모름' : '영양 정보 없음'}</span></div>
+        ${x.n ? `<div class="nb-bar"><i style="width:${Math.max(2, pct)}%"></i></div><div class="nb-mac num"><span>탄 ${Math.round(x.n.c)}g</span><span>단 ${Math.round(x.n.p)}g</span><span>지 ${Math.round(x.n.f)}g</span><span class="pct">${pct}%</span></div>` : ''}
+      </li>`;
+      })
+      .join('');
+}
+
 function renderNutr() {
   if (!$('#nutr-box', sheet)) return;
   const d = F.d;
@@ -1822,6 +1860,7 @@ function renderNutr() {
       ? '재료 용량을 알면 자동으로 계산해요. 아래에서 음식을 고르거나 직접 적어도 돼요.'
       : '메뉴에 맞는 음식을 고르면 1인분 기준으로 계산해요.';
   $('#nutr-unknown', sheet).innerHTML = r.src === 'manual' ? '' : unknownHtml(r.unknown);
+  renderBreakdown(d, r);
   $('#dish-list', sheet).innerHTML = d.dishes
     .map((x, i) => {
       if (x.ing) {
@@ -1870,8 +1909,12 @@ function renderDishResults() {
 }
 
 async function saveMeal() {
-  const d = F.d;
+  // 사진을 저장하는 사이 두 번 누르거나 시트를 닫아도 한 번만 저장되게, 필요한 값은 먼저 꺼내 둬요
+  if (F.saving) return;
+  const form = F;
+  const d = form.d;
   if (!d.date) return toast('날짜를 골라 주세요');
+  form.saving = true;
   const bt = d.batchId ? S.getBatch(d.batchId) : null;
   if (bt) {
     d.ingredients = d.ingredients.filter((it) => (it.name || '').trim() || Number(it.price));
@@ -1884,7 +1927,7 @@ async function saveMeal() {
     delete d.batchId;
     d.ingredients = [];
   }
-  const prevBatch = F.prevBatch;
+  const prevBatch = form.prevBatch;
   d.dishes = (d.dishes || []).filter((x) => (x.ing ? N.findFood(x.name) : N.getDish(x.name)));
   if (!d.nutrManual || !Number(d.nutrManual.kcal)) delete d.nutrManual;
   const nr = N.mealNutr(d);
@@ -1897,19 +1940,19 @@ async function saveMeal() {
   }
   d.menu = (d.menu || '').trim();
   d.cost = Number(d.cost) || 0;
-  if (F.photoBlob) {
+  if (form.photoBlob) {
     const pid = S.uid();
-    await S.putPhoto(pid, F.photoBlob);
+    await S.putPhoto(pid, form.photoBlob);
     if (d.photo) S.discardPhoto(d.photo);
     d.photo = pid;
-  } else if (F.photoRemoved && d.photo) {
+  } else if (form.photoRemoved && d.photo) {
     S.discardPhoto(d.photo);
     d.photo = null;
   }
   state.date = d.date;
-  const isNew = F.isNew;
-  const saveTpl = F.saveTpl && d.menu && !d.batchId;
-  closeSheet();
+  const isNew = form.isNew;
+  const saveTpl = form.saveTpl && d.menu && !d.batchId;
+  if (F === form) closeSheet();
   if (saveTpl) {
     const old = S.templates().find((t) => t.menu === d.menu);
     S.upsert('templates', {
@@ -2086,6 +2129,12 @@ function saveBatch() {
   settleBatch(saved.id);
   if (fromTodo) completeTodo(fromTodo, { batchId: saved.id }, true);
   toast(isNew ? `${d.menu} ${d.servings}끼 분량을 기록했어요${fromTodo ? ' · 할 일도 끝냈어요' : ''}` : '수정했어요');
+}
+
+/** 끼니 기록 폼에 적은 내용이 있는지 (다른 화면으로 넘어가기 전에 확인) */
+function mealDirty() {
+  const d = F.d;
+  return !!(F.photoBlob || (d.menu || '').trim() || (d.ingredients || []).some((it) => (it.name || '').trim()) || (d.dishes || []).length || (d.memo || '').trim() || Number(d.rating));
 }
 
 /** 만들어 둔 음식 한 끼 몫 + 곁들여 먹은 재료비 */
@@ -2431,8 +2480,13 @@ sheet.addEventListener('input', (e) => {
         return refreshForm();
       }
     } else if (el.dataset.ing === 'price') it.price = num(el.value);
-    else if (el.dataset.ing === 'used') it.used = parseFloat(el.value) || '';
+    else if (el.dataset.ing === 'used') {
+      it.used = parseFloat(el.value) || '';
+      if (it.used) it.portion = 1; // 숫자로 적으면 예전 비율(1/2 등)은 쓰지 않아요
+    } else if (el.dataset.ing === 'size') it.size = el.value.trim();
     else it.portion = Number(el.value);
+    const sl = row.querySelector('.ing-size');
+    if (sl && el.dataset.ing !== 'size') sl.hidden = !!T.parseSize(it.size) || !Number(it.used);
     const c = row.querySelector('[data-cost]');
     if (c) c.textContent = ingCostText(it);
     return refreshForm();
@@ -2618,6 +2672,11 @@ document.addEventListener('paste', (e) => {
 
 sheet.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.ing === 'size' && F) {
+    // 산 용량을 다 적으면 줄을 다시 그려 단위(g·개)와 재료비를 맞춰요
+    renderIngList();
+    return refreshForm();
+  }
   if (el.dataset.f === 'scan') {
     const files = [...(el.files || [])];
     el.value = '';
@@ -2923,6 +2982,7 @@ document.addEventListener('click', async (e) => {
       F.d.cost = 0;
       return refreshMeal();
     case 'new-batch':
+      if (F && F.kind === 'meal' && sheet.open && mealDirty() && !confirm('작성 중인 끼니 기록은 저장되지 않아요. 대량 조리 기록으로 넘어갈까요?')) return;
       return openBatch();
     case 'add-todo':
       return openTodo(null, { ...(btn.dataset.kind ? { kind: btn.dataset.kind } : {}), ...(btn.dataset.title ? { title: btn.dataset.title, date: T.today() } : {}) });
@@ -2932,7 +2992,12 @@ document.addEventListener('click', async (e) => {
       return completeTodo(btn.dataset.id);
     case 'todo-undone': {
       const t = S.getTodo(btn.dataset.id);
-      if (t) S.upsert('todos', { ...t, done: false, doneAt: '' });
+      if (!t) return;
+      // 매주 반복으로 만들어 둔 다음 할 일이 아직 안 끝났으면 함께 지워요 (같은 일이 두 개 생기지 않게)
+      const next = t.nextId ? S.getTodo(t.nextId) : null;
+      if (next && !next.done) S.remove('todos', next.id);
+      const { nextId, ...rest } = t;
+      S.upsert('todos', { ...rest, done: false, doneAt: '' });
       return;
     }
     case 'todo-batch': {
@@ -2999,7 +3064,7 @@ document.addEventListener('click', async (e) => {
       const i = Number(btn.dataset.i);
       if (!p || !p.items || !p.items[i]) return;
       const before = structuredClone(p);
-      const items = p.items.map((it, k) => (k === i ? { ...it, done: true } : it));
+      const items = p.items.map((it, k) => (k === i ? { ...it, done: true, doneAt: T.today() } : it));
       S.upsert('purchases', { ...p, items });
       return undoToast(`${p.items[i].name}을(를) 다 쓴 것으로 표시했어요`, () => {
         S.upsert('purchases', before);
@@ -3312,6 +3377,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 render();
+if (S.storageStale())
+  toast('기기 저장소를 열지 못해 예전 기록이 보일 수 있어요. 앱을 완전히 닫았다가 다시 열어 주세요. 지금 적는 기록은 다음에 합쳐져요.', 9000);
 S.sweepPendingPhotos().finally(() => Sync.sync().catch(() => {}));
 requestPersist();
 

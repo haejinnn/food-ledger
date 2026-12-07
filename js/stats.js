@@ -195,7 +195,10 @@ export function purchasedItems() {
       const name = (it.name || '').trim();
       if (!name) continue;
       const key = `${name}|${it.size || ''}`;
-      if (!seen.has(key)) seen.set(key, { name, size: it.size || '', price: Number(it.price) || 0, date: p.date, store: p.store || '' });
+      const price = Number(it.price) || 0;
+      // 가격 없이 등록한 '원래 있던 재료'가 실제로 산 가격을 가리지 않게, 가격이 있는 기록을 먼저 써요
+      const prev = seen.get(key);
+      if (!prev || (!prev.price && price)) seen.set(key, { name, size: it.size || '', price, date: p.date, store: p.store || '' });
     }
   return [...seen.values()];
 }
@@ -257,7 +260,7 @@ export function pantryAll() {
       if (!name) continue;
       const s = parseSize(it.size);
       const amount = s ? s.amount : 1;
-      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done ? 0 : amount, used: 0, uses: [], done: !!it.done, price: Number(it.price) || 0, stock: !!p.stock, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
+      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done && !it.doneAt ? 0 : amount, used: 0, uses: [], done: !!it.done, doneAt: it.doneAt || '', price: Number(it.price) || 0, stock: !!p.stock, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
     }
   // 집밥 재료와 대량 조리 재료를 날짜순으로 빼요 (대량 조리로 먹은 끼니는 재료가 없어서 두 번 빠지지 않아요)
   const bset = new Set(batches().map((b) => b.id));
@@ -267,11 +270,14 @@ export function pantryAll() {
       const name = (g.name || '').trim();
       if (!name) continue;
       const s = parseSize(g.size);
-      const kind = s ? s.kind : 'pt';
-      let need = s && Number(g.used) > 0 ? Number(g.used) : (Number(g.portion) || 1) * (s ? s.amount : 1);
+      // 용량 없이 쓴 양만 g으로 적었으면 g 단위 재료에서 빼요
+      const kind = s ? s.kind : Number(g.used) > 0 ? 'g' : 'pt';
+      let need = Number(g.used) > 0 ? Number(g.used) : (Number(g.portion) || 1) * (s ? s.amount : 1);
       for (const lot of lots) {
         if (need <= 0) break;
         if (lot.name !== name || lot.kind !== kind || lot.left <= 0 || lot.date > m.date) continue;
+        // '다 썼어요'를 누른 재료는 누른 날까지의 끼니만 이 재료에서 빼요 (그 뒤 끼니는 다음 재료에서)
+        if (lot.done && !(lot.doneAt && m.date <= lot.doneAt)) continue;
         const take = Math.min(lot.left, need);
         lot.left -= take;
         lot.used += take;
@@ -279,6 +285,7 @@ export function pantryAll() {
         need -= take;
       }
     }
+  for (const l of lots) if (l.done) l.left = 0;
   const t = today();
   return lots
     .map((l) => ({ ...l, age: Math.round((parse(t) - parse(l.date)) / 86400000) }))
@@ -301,6 +308,7 @@ export const PANTRY_SORTS = [
   ['new', '최근 산 순'],
   ['name', '이름순'],
   ['left', '남은 양 적은 순'],
+  ['used', '많이 쓴 순'],
 ];
 const leftRatio = (l) => (l.amount ? l.left / l.amount : 1);
 /** 오래된 것 = 산 지 7일 이상, 거의 다 씀 = 20% 이하 남음 */
@@ -311,6 +319,7 @@ export function pantryView(lots, { filter = 'all', sort = 'old' } = {}) {
     new: (a, b) => a.age - b.age || a.name.localeCompare(b.name, 'ko'),
     name: (a, b) => a.name.localeCompare(b.name, 'ko') || b.age - a.age,
     left: (a, b) => leftRatio(a) - leftRatio(b) || b.age - a.age,
+    used: (a, b) => (b.used || 0) / (b.amount || 1) - (a.used || 0) / (a.amount || 1) || b.age - a.age,
   };
   return f.sort(by[sort] || by.old);
 }

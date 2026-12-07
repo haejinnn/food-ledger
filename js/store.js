@@ -83,13 +83,33 @@ function recTx(mode, fn) {
   });
 }
 
-const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+function withTimeout(p, ms) {
+  let timer;
+  const t = new Promise((_, rej) => (timer = setTimeout(() => rej(new Error('timeout')), ms)));
+  return Promise.race([p, t]).finally(() => clearTimeout(timer));
+}
 
 /** 앱을 열 때 모든 사용자의 기록을 읽어 둡니다. 예전 localStorage 기록은 처음 한 번 옮겨요. */
+// IndexedDB로 옮긴 뒤에 IndexedDB가 열리지 않으면(드물게 iOS 등) localStorage에는 옮기기 전 기록만 남아 있어요.
+// 그때는 '예전 기록을 보고 있다'고 알리고, 그동안 적은 기록은 표시해 두었다가 다음에 IndexedDB가 열리면 합쳐요.
+let stale = false;
+export const storageStale = () => stale;
+const STALE_KEY = 'fl.staleWrites.v1';
+const staleIds = () => read(STALE_KEY, []) || [];
+
+const IDB_WAIT = globalThis.__flIdbWait || [4000, 8000]; // 테스트에서만 짧게 바꿔요
+async function openWithRetry() {
+  try {
+    return await withTimeout(openRecords(), IDB_WAIT[0]);
+  } catch {
+    return withTimeout(openRecords(), IDB_WAIT[1]); // 한 번 더, 조금 더 기다려 봐요
+  }
+}
+
 async function loadAll(ids) {
   try {
     if (typeof indexedDB === 'undefined') throw new Error('no indexedDB');
-    recDb = await withTimeout(openRecords(), 4000);
+    recDb = await openWithRetry();
     for (const id of ids) {
       let d = await recTx('readonly', (st) => st.get(dataKey(id)));
       if (d === undefined) {
@@ -101,9 +121,23 @@ async function loadAll(ids) {
       }
       cache.set(id, normalize(d));
     }
+    // 지난번에 IndexedDB가 안 열려 localStorage에 적어 둔 기록을 합쳐요 (고친 시각이 더 나중인 쪽이 남아요)
+    for (const id of staleIds()) {
+      const local = read(dataKey(id), null);
+      if (!local) continue;
+      const target = cache.get(id) || normalize(null);
+      mergeCore(local, target);
+      cache.set(id, target);
+      await recTx('readwrite', (st) => st.put(target, dataKey(id)));
+    }
+    try {
+      localStorage.removeItem(STALE_KEY);
+      localStorage.setItem('fl.inIdb.v1', '1');
+    } catch {}
   } catch {
     recDb = null; // IndexedDB를 못 쓰면 예전처럼 localStorage에서 읽고 써요
     cache.clear();
+    stale = read('fl.inIdb.v1', null) === 1; // 전에 IndexedDB로 옮겼으면 localStorage 기록은 예전 것이에요
   }
 }
 
@@ -115,7 +149,10 @@ function loadCached(id) {
 
 /** 기록을 보관합니다. 저장했으면 true */
 function persist(id, d) {
-  if (!recDb) return Promise.resolve(write(dataKey(id), d));
+  if (!recDb) {
+    if (stale && !staleIds().includes(id)) write(STALE_KEY, [...staleIds(), id]);
+    return Promise.resolve(write(dataKey(id), d));
+  }
   try {
     // put은 부르는 순간 값을 복사하므로, 그 뒤에 기록을 고쳐도 섞이지 않아요
     return recTx('readwrite', (st) => st.put(d, dataKey(id))).then(
@@ -369,7 +406,8 @@ export function notify(reason) {
   listeners.forEach((fn) => fn(reason));
 }
 
-function mergeCore(incoming) {
+function mergeCore(incoming, target = data) {
+  const data = target; // 다른 보관 기록에 합칠 때도 같은 규칙을 써요
   const r = normalize(incoming);
   let changed = false;
   const dropped = []; // 다른 기기에서 지웠거나 바꾼 끼니 사진 → 이 기기에서도 정리

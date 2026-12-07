@@ -139,6 +139,8 @@ test('남은 재료 거르기·정렬', () => {
   assert.deepEqual(names({ sort: 'new' }), ['두부', '우유', '계란', '양파']);
   assert.deepEqual(names({ sort: 'name' }), ['계란', '두부', '양파', '우유']);
   assert.deepEqual(names({ sort: 'left' }), ['우유', '계란', '양파', '두부']);
+  const withUse = lots.map((l, i) => ({ ...l, used: [900, 10, 100, 0][i] }));
+  assert.deepEqual(T.pantryView(withUse, { sort: 'used' }).map((l) => l.name), ['우유', '계란', '양파', '두부']);
   assert.deepEqual(names({ filter: 'old' }), ['계란', '양파']);
   assert.deepEqual(names({ filter: 'low' }), ['우유']);
   assert.equal(lots[0].name, '우유'); // 원래 목록은 그대로
@@ -174,4 +176,32 @@ test('원래 있던 재료: 냉장고에는 들어가고, 지출·가격 비교�
   assert.equal(sp.total, 5000);
   assert.equal(sp.count, 1);
   assert.equal(T.priceBook().find((x) => x.name === '감자').count, 1);
+});
+
+test('냉장고: 용량 없이 쓴 양만 g으로 적은 재료도 g 단위 재료에서 빼요', () => {
+  freshUser();
+  const p = purchase({ date: '2026-12-01', items: [{ name: '닭가슴살', size: '1kg', price: 12000 }] });
+  meal({ date: '2026-12-02', type: 'home', ingredients: [{ name: '닭가슴살', used: 150, price: 0 }] });
+  assert.equal(T.pantryLot(p.id, 0).used, 150);
+});
+
+test('냉장고: 먼저 산 재료를 다 썼다고 표시해도, 그 전에 쓴 기록은 그 재료에 남아요', () => {
+  freshUser();
+  const a = purchase({ date: '2026-12-01', items: [{ name: '계란', size: '10구', price: 3000 }] });
+  const b = purchase({ date: '2026-12-02', items: [{ name: '계란', size: '10구', price: 3000 }] });
+  meal({ date: '2026-12-03', type: 'home', ingredients: [{ name: '계란', size: '10구', used: 4 }] });
+  // 12/4에 첫 번째 계란을 다 썼다고 표시
+  S.upsert('purchases', { ...S.getPurchase(a.id), items: [{ name: '계란', size: '10구', price: 3000, done: true, doneAt: '2026-12-04' }] });
+  meal({ date: '2026-12-05', type: 'home', ingredients: [{ name: '계란', size: '10구', used: 2 }] });
+  const la = T.pantryLot(a.id, 0);
+  const lb = T.pantryLot(b.id, 0);
+  assert.deepEqual([la.used, la.left], [4, 0]);
+  assert.deepEqual([lb.used, lb.left], [2, 8]);
+});
+
+test('재료 고르기: 가격 없이 등록한 있던 재료가 산 가격을 가리지 않아요', () => {
+  freshUser();
+  purchase({ date: '2026-12-01', items: [{ name: '계란', size: '10구', price: 5000 }] });
+  S.upsert('purchases', { date: '2026-12-05', category: 'grocery', stock: true, title: '원래 있던 재료', amount: 0, items: [{ name: '계란', size: '10구', price: 0 }] });
+  assert.equal(T.purchasedItems().find((x) => x.name === '계란').price, 5000);
 });

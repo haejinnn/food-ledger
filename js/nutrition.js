@@ -167,7 +167,12 @@ export function ingNutr(it) {
   const food = findFood(it.name);
   if (!food) return null;
   const s = parseSize(it.size);
-  if (!s) return null;
+  if (!s) {
+    // 산 용량은 몰라도 쓴 양을 g으로 적었으면 그 무게로 계산해요
+    const g = Number(it.used) || 0;
+    if (g <= 0 || (food.kind === 'custom' && food.per === 'ea')) return null;
+    return addN(ZERO(), food, g / 100);
+  }
   const used = Number(it.used) || 0;
   const portion = Number(it.portion) || 1;
   const amount = used > 0 ? used : s.amount * portion;
@@ -238,6 +243,42 @@ export function mealNutr(d) {
     src = src || 'dish';
   }
   return { n: roundN(n), src, unknown };
+}
+
+/**
+ * 끼니 영양이 어디서 왔는지 한 줄씩: 만들어 둔 음식 한 끼 몫, 재료, 고른 음식, 더한 재료.
+ * 계산하지 못한 재료도 n: null과 이유(why)를 담아 돌려줘요.
+ * @returns {Array<{name, src: 'batch'|'ing'|'dish'|'extra', amount, n, why?}>}
+ */
+export function mealBreakdown(d) {
+  const out = [];
+  if (d.batchId) {
+    const b = getBatch(d.batchId);
+    if (b) out.push({ name: b.menu, src: 'batch', amount: '1끼', n: b.nutr ? roundN(addN(ZERO(), b.nutr, 1 / Math.max(1, Number(b.servings) || 1))) : null, why: b.nutr ? '' : 'food' });
+  }
+  if (d.batchId || d.type === 'home') {
+    for (const it of d.ingredients || []) {
+      const name = (it.name || '').trim();
+      if (!name) continue;
+      const s = parseSize(it.size);
+      const used = Number(it.used) || 0;
+      const amount = used > 0 ? (s ? `${used}${s.kind === 'ea' ? s.unit : s.kind}` : `${used}g`) : s ? `${it.size} 전부` : Number(it.portion) && Number(it.portion) !== 1 ? `${Math.round(Number(it.portion) * 100)}%` : '';
+      const x = ingNutr(it);
+      out.push({ name, src: 'ing', amount, n: x ? roundN(x) : null, why: x ? '' : findFood(name) ? 'qty' : 'food' });
+    }
+  }
+  for (const x of d.dishes || []) {
+    if (x.ing) {
+      const e = extraNutr(x);
+      out.push({ name: x.name, src: 'extra', amount: extraAmount(x), n: e ? roundN(e) : null, why: e ? '' : 'food' });
+      continue;
+    }
+    const dish = getDish(x.name);
+    if (!dish) continue;
+    const amt = Number(x.amt) || 1;
+    out.push({ name: dish.name, src: 'dish', amount: `${amt}${dish.unit}`, n: roundN(addN(ZERO(), dish, amt)) });
+  }
+  return out;
 }
 
 // ---- 몸 · 목표 ----
