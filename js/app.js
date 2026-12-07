@@ -38,6 +38,7 @@ const P = {
   share: '<path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
 };
 const STAR =
   '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" stroke="#C9A227" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
@@ -52,15 +53,73 @@ const PORTIONS = [
 ];
 
 let toastTimer;
-function toast(msg) {
+let undoFn = null; // 알림의 '되돌리기' 버튼을 누르면 실행할 일
+let undoExpire = null; // 되돌리지 않고 시간이 지나면 실행할 일 (사진 정리 등)
+function finishUndo() {
+  const fn = undoExpire;
+  undoFn = null;
+  undoExpire = null;
+  if (fn) fn();
+}
+function toast(msg, ms = 2600) {
+  finishUndo();
   const t = $('#toast');
+  t.classList.remove('has-undo');
   // 입력 시트가 열려 있으면 시트 위에 보이도록 옮겨 줍니다
   const host = document.getElementById('sheet').open ? document.getElementById('sheet') : document.body;
   if (t.parentElement !== host) host.appendChild(t);
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// 삭제한 뒤 잠깐 '되돌리기' 버튼을 보여 줍니다. 시간이 지나거나 다른 알림이 뜨면 onExpire를 실행해요.
+function undoToast(msg, onUndo, onExpire) {
+  toast(msg, 6000);
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="toast-undo">되돌리기</button>`;
+  t.classList.add('has-undo');
+  undoFn = onUndo;
+  undoExpire = onExpire || null;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show', 'has-undo');
+    finishUndo();
+  }, 6000);
+}
+document.getElementById('toast').addEventListener('click', (e) => {
+  if (!e.target.closest('.toast-undo') || !undoFn) return;
+  const fn = undoFn;
+  undoFn = null;
+  undoExpire = null;
+  clearTimeout(toastTimer);
+  e.currentTarget.classList.remove('show', 'has-undo');
+  fn();
+});
+
+// 지운 기록을 그대로 되살립니다. 고친 시각이 새로 찍혀서 다른 기기에도 되살아나요.
+function removeWithUndo(kind, id, msg, after) {
+  const orig = S.getData()[kind].find((r) => r.id === id && !r.deleted);
+  if (!orig) return;
+  const copy = structuredClone(orig);
+  S.remove(kind, id);
+  if (after) after();
+  undoToast(
+    msg,
+    () => {
+      S.upsert(kind, copy);
+      if (kind === 'meals' && copy.batchId) settleBatch(copy.batchId);
+      toast('되돌렸어요');
+    },
+    () => {
+      // 되돌릴 수 없게 된 뒤에야 사진을 지워요
+      if (kind === 'meals' && copy.photo && !S.meals().some((m) => m.photo === copy.photo)) {
+        S.discardPhoto(copy.photo);
+        Sync.schedule();
+      }
+    },
+  );
 }
 
 function download(blob, name) {
@@ -105,10 +164,11 @@ const state = {
   filter: 'all',
   ordersTab: 'list',
   week: T.weekStart(T.today()),
+  q: '',
 };
 const view = $('#view');
 const sheet = $('#sheet');
-const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings };
+const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch };
 const currentView = () => {
   const v = location.hash.slice(1);
   return VIEWS[v] ? v : 'home';
@@ -123,6 +183,7 @@ function render() {
   });
   hydrate(view);
   if (v === 'card') paintCard();
+  if (v === 'search' && !state.q) $('#search-q')?.focus();
 }
 
 const stepper = (action, label, prevLabel, nextLabel, nextDisabled) => `
@@ -140,7 +201,8 @@ const userBtn = () => {
   const p = S.activeProfile();
   return `<button class="user-btn" data-action="profiles" aria-label="지금 사용자 ${esc(p.name)} · 사용자 바꾸기">${avatar(p)}</button>`;
 };
-const gearBtn = () => `${userBtn()}<a class="icon-btn" href="#settings" aria-label="설정">${svg(P.gear, 20)}</a>`;
+const gearBtn = () =>
+  `${userBtn()}<a class="icon-btn" href="#search" aria-label="기록 찾기">${svg(P.search, 20)}</a><a class="icon-btn" href="#settings" aria-label="설정">${svg(P.gear, 20)}</a>`;
 
 const badge = (t) => `<span class="badge" style="background:${t.bg};color:${t.fg}">${t.label}</span>`;
 
@@ -528,6 +590,78 @@ function itemCell(i) {
   const unit = T.unitPrice(i.price, i.size);
   const meta = [i.size, unit].filter(Boolean).join(' · ');
   return `<div><span class="nm">${esc(i.name)}</span><small>${esc(meta)}</small><span class="num">${fmt(i.price)}</span></div>`;
+}
+
+// ---------- 기록 찾기 ----------
+// 메뉴·가게·품목·메모로 지난 기록을 찾아요. 띄어쓰기와 대소문자는 무시해요.
+const normQ = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+const names = (list) => (Array.isArray(list) ? list.map((x) => x && x.name).filter(Boolean) : []);
+
+function searchRecords(q) {
+  const words = String(q || '').trim().split(/\s+/).map(normQ).filter(Boolean);
+  if (!words.length) return [];
+  const hit = (parts) => {
+    const text = normQ(parts.filter(Boolean).join(' '));
+    return words.every((w) => text.includes(w));
+  };
+  const out = [];
+  for (const m of S.meals()) {
+    const ty = TYPES[m.type] || TYPES.home;
+    if (hit([m.menu, m.memo, m.meal, ty.label, ...names(m.ingredients), ...names(m.dishes)])) out.push({ kind: 'meal', date: m.date, amount: Number(m.cost) || 0, rec: m });
+  }
+  for (const p of S.purchases()) {
+    const cat = CATS[p.category] ? p.category : 'etc';
+    if (hit([p.title, p.store, p.memo, CATS[cat].label, ...names(p.items)])) out.push({ kind: 'purchase', cat, date: p.date, amount: Number(p.amount) || 0, rec: p });
+  }
+  for (const w of S.workouts()) {
+    if (hit([N.workoutName(w), w.kind, w.name, w.memo, '운동'])) out.push({ kind: 'workout', date: w.date, amount: 0, rec: w });
+  }
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.rec.createdAt || 0) - (a.rec.createdAt || 0)));
+}
+
+const SEARCH_LIMIT = 100;
+function searchResults() {
+  const q = state.q.trim();
+  if (!q) return `<div class="empty">메뉴, 가게, 재료·품목, 메모로 찾을 수 있어요.<br>예) 짬뽕, 쿠팡, 계란</div>`;
+  const all = searchRecords(q);
+  if (!all.length) return `<div class="empty">'${esc(q)}'에 맞는 기록이 없어요.</div>`;
+  const nMeal = all.filter((x) => x.kind === 'meal').length;
+  const nBuy = all.filter((x) => x.kind === 'purchase').length;
+  const nWk = all.length - nMeal - nBuy;
+  const spent = T.sum(all, (x) => x.amount);
+  const summary = [nMeal && `끼니 ${nMeal}`, nBuy && `구매 ${nBuy}`, nWk && `운동 ${nWk}`].filter(Boolean).join(' · ');
+  const groups = new Map();
+  for (const x of all.slice(0, SEARCH_LIMIT)) {
+    if (!groups.has(x.date)) groups.set(x.date, []);
+    groups.get(x.date).push(x);
+  }
+  const item = (x) => (x.kind === 'meal' ? mealItem(x.rec) : x.kind === 'workout' ? workoutItem(x.rec) : entryItem(x));
+  return `<section class="card">
+      <div class="row"><span class="muted small">${summary}</span><span class="num total-lg">${won(spent)}</span></div>
+      <p class="hint">끼니는 결제 금액·재료 원가, 구매는 결제 금액을 더했어요.</p>
+    </section>
+    ${[...groups]
+      .map(([date, list]) => `<section class="sec"><h2 class="date-h"><span>${T.dayLabel(date)}</span><span class="muted small">${date.slice(0, 4)}년</span></h2><ul class="list">${list.map(item).join('')}</ul></section>`)
+      .join('')}
+    ${all.length > SEARCH_LIMIT ? `<p class="hint center">최근 ${SEARCH_LIMIT}건만 보여요. 검색어를 더 적어 보세요.</p>` : ''}`;
+}
+
+function renderSearch() {
+  return `
+  <header class="top">
+    <div><a class="eyebrow back" href="#home">‹ 홈으로</a><h1>기록 찾기</h1></div>
+  </header>
+  <div class="field"><label class="visually-hidden" for="search-q">검색어</label>
+    <input id="search-q" class="input" type="search" enterkeyhint="search" placeholder="메뉴·가게·재료·메모" value="${esc(state.q)}" autocomplete="off" data-search>
+  </div>
+  <div id="search-results">${searchResults()}</div>`;
+}
+
+function refreshSearch() {
+  const box = $('#search-results');
+  if (!box) return;
+  box.innerHTML = searchResults();
+  hydrate(box);
 }
 
 // ---------- 월간 리포트 ----------
@@ -936,8 +1070,41 @@ function renderSettings() {
   <section class="card form-card">
     <h2 class="h-sm">데이터</h2>
     <p class="hint">${esc(S.activeProfile().name)}: 끼니 ${S.meals().length}개 · 구매 ${S.purchases().length}개 저장됨</p>
+    ${storageNote()}
     <button class="btn block danger" data-action="wipe">${esc(S.activeProfile().name)}의 모든 기록 삭제</button>
   </section>`;
+}
+
+// 이 기기 저장 공간 상태: 기록 크기, 브라우저가 지우지 않게 보호됐는지, 저장 실패 여부
+const STORAGE_LIMIT = 5 * 1024 * 1024; // localStorage는 브라우저마다 대략 5MB
+let persisted = null;
+function storageNote() {
+  const used = S.localBytes();
+  const pct = Math.min(100, Math.round((used / STORAGE_LIMIT) * 100));
+  const size = used < 1024 * 1024 ? `${Math.max(1, Math.round(used / 1024))}KB` : `${(used / 1024 / 1024).toFixed(1)}MB`;
+  const warn = S.storageFull()
+    ? '<p class="hint danger-text"><b>저장 공간이 가득 차 최근 기록이 이 기기에 저장되지 않았어요.</b> 백업 파일을 저장하고, 동기화를 켜 두세요.</p>'
+    : pct >= 70
+      ? '<p class="hint danger-text">저장 공간이 거의 찼어요. 백업 파일을 저장해 두세요.</p>'
+      : '';
+  const keep =
+    persisted === true
+      ? '브라우저가 이 기록을 임의로 지우지 않도록 보호돼 있어요.'
+      : persisted === false
+        ? '브라우저가 공간이 부족할 때 기록을 지울 수 있어요. 홈 화면에 추가해 쓰거나 백업·동기화를 켜 두세요.'
+        : '';
+  return `<p class="hint">이 기기 기록 크기 약 ${size} (한도의 ${pct}%)${keep ? ` · ${keep}` : ''}</p>${warn}`;
+}
+
+// 브라우저에 "이 앱 데이터는 지우지 말아 달라"고 요청합니다 (지원하는 브라우저만)
+async function requestPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) return;
+    persisted = (await navigator.storage.persisted()) || (await navigator.storage.persist());
+  } catch {
+    persisted = null;
+  }
+  if (currentView() === 'settings') render();
 }
 
 function csv(rows) {
@@ -1321,10 +1488,10 @@ async function saveMeal() {
   if (F.photoBlob) {
     const pid = S.uid();
     await S.putPhoto(pid, F.photoBlob);
-    if (d.photo) S.deletePhoto(d.photo);
+    if (d.photo) S.discardPhoto(d.photo);
     d.photo = pid;
   } else if (F.photoRemoved && d.photo) {
-    S.deletePhoto(d.photo);
+    S.discardPhoto(d.photo);
     d.photo = null;
   }
   state.date = d.date;
@@ -2083,9 +2250,8 @@ document.addEventListener('click', async (e) => {
     }
     case 'del-food': {
       const x = S.foods().find((f) => f.id === btn.dataset.id);
-      if (!x || !confirm(`'${x.name}' 영양 정보를 지울까요?`)) return;
-      S.remove('foods', x.id);
-      return toast('지웠어요');
+      if (!x) return;
+      return removeWithUndo('foods', x.id, `'${x.name}' 영양 정보를 지웠어요`);
     }
     case 'set-body': {
       S.setPref('body', { ...N.body(), [btn.dataset.k]: btn.dataset.val });
@@ -2280,9 +2446,8 @@ document.addEventListener('click', async (e) => {
     }
     case 'del-tpl': {
       const t = S.templates().find((x) => x.id === btn.dataset.id);
-      if (!t || !confirm(`'${t.menu}'을(를) 자주 먹는 메뉴에서 뺄까요?`)) return;
-      S.remove('templates', t.id);
-      return toast('뺐어요');
+      if (!t) return;
+      return removeWithUndo('templates', t.id, `'${t.menu}'을(를) 뺐어요`);
     }
     case 'pick-store':
       F.d.store = (F.d.store || '').trim() === btn.dataset.val ? '' : btn.dataset.val;
@@ -2293,13 +2458,11 @@ document.addEventListener('click', async (e) => {
       renderItemList();
       return refreshPurchase();
     case 'delete': {
-      if (!confirm('이 기록을 삭제할까요? 되돌릴 수 없어요.')) return;
       const { kind, d } = F;
-      if (kind === 'meal' && d.photo) S.deletePhoto(d.photo);
+      const list = kind === 'meal' ? 'meals' : kind === 'batch' ? 'batches' : kind === 'workout' ? 'workouts' : 'purchases';
+      const batchId = kind === 'meal' ? (S.getMeal(d.id) || {}).batchId : null;
       closeSheet();
-      S.remove(kind === 'meal' ? 'meals' : kind === 'batch' ? 'batches' : kind === 'workout' ? 'workouts' : 'purchases', d.id);
-      if (kind === 'meal' && d.batchId) settleBatch(d.batchId);
-      return toast('삭제했어요');
+      return removeWithUndo(list, d.id, '삭제했어요', () => batchId && settleBatch(batchId));
     }
     case 'card-save': {
       const file = await cardFile();
@@ -2399,7 +2562,7 @@ document.addEventListener('click', async (e) => {
       if (!confirm(msg) || !confirm('정말 삭제할까요?')) return;
       const ids = S.meals().map((m) => m.photo).filter(Boolean);
       S.removeAll();
-      await Promise.all(ids.map((id) => S.deletePhoto(id)));
+      await Promise.all(ids.map((id) => S.discardPhoto(id)));
       photoURLs.clear();
       return toast('모든 기록을 삭제했어요');
     }
@@ -2407,6 +2570,12 @@ document.addEventListener('click', async (e) => {
 });
 
 view.addEventListener('input', (e) => {
+  if (e.target.dataset.search !== undefined) {
+    state.q = e.target.value;
+    clearTimeout(view._search);
+    view._search = setTimeout(refreshSearch, 120);
+    return;
+  }
   const key = e.target.dataset.pref;
   if (!key) return;
   S.setPref(key, e.target.value, 'silent');
@@ -2448,7 +2617,12 @@ view.addEventListener('change', async (e) => {
 });
 
 // ---------- 데이터 변경 · 동기화 ----------
+const FULL_MSG = '저장 공간이 가득 차 이 기기에 저장하지 못했어요. 설정 › 데이터에서 백업해 주세요.';
 S.onChange((reason) => {
+  if (reason === 'storage-full') {
+    toast(Sync.isConfigured() ? `${FULL_MSG} (동기화 저장소에는 올라가요)` : FULL_MSG, 6000);
+    return;
+  }
   if (!['sync', 'switch', 'profiles', 'others'].includes(reason)) Sync.schedule();
   if (reason === 'switch') photoURLs.clear();
   if (reason !== 'silent') render();
@@ -2461,7 +2635,8 @@ Sync.onStatus((st) => {
     el.textContent = syncStatusText();
     el.className = `sync-status ${st.state}`;
   }
-  if (st.state === 'error' && st.message !== lastErr) toast(`동기화 실패: ${st.message}`);
+  // 삭제 직후 '되돌리기' 알림이 떠 있으면 가리지 않아요 (실패 내용은 설정의 동기화 상태에 남아요)
+  if (st.state === 'error' && st.message !== lastErr && !undoFn) toast(`동기화 실패: ${st.message}`);
   lastErr = st.state === 'error' ? st.message : '';
 });
 
@@ -2480,6 +2655,7 @@ document.addEventListener('visibilitychange', () => {
 
 render();
 Sync.sync().catch(() => {});
+requestPersist();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

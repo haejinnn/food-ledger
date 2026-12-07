@@ -2,7 +2,14 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// 손가락으로 화면 확대는 모든 기기에서 되게 둡니다.
+// 아이폰·아이패드는 글자가 작은 입력칸을 누르면 화면이 저절로 커지는데, maximum-scale을 주면 그것만 막히고 손가락 확대는 그대로 돼요.
+if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  document.querySelector('meta[name=viewport]').content += ', maximum-scale=1';
+}
+</script>
 <meta name="theme-color" content="#F6F4EF">
 <meta name="description" content="먹은 것과 쓴 돈을 함께 기록하는 식단 가계부">
 <meta name="apple-mobile-web-app-capable" content="yes">

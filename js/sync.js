@@ -91,6 +91,15 @@ async function fileBytes(c, path, file) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+async function deleteFile(c, path, sha, message) {
+  const res = await fetch(contentUrl(c, path), {
+    method: 'DELETE',
+    headers: { ...headers(c), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, sha, branch: branch(c) }),
+  });
+  if (!res.ok && res.status !== 404) throw await apiError(res);
+}
+
 async function putFile(c, path, b64, sha, message) {
   const body = { message, content: b64, branch: branch(c) };
   if (sha) body.sha = sha;
@@ -182,6 +191,7 @@ async function doSync() {
       }
     }
     await pushPhotos(c, pid);
+    await trashPhotos(c, pid);
     await pullOthers(c, pid);
     setSettings({ lastSync: Date.now() });
     setStatus('ok', '동기화 완료');
@@ -225,6 +235,27 @@ async function pushPhotos(c, pid) {
     }
     done.add(m.photo);
     setSettings({ photoSynced: [...done] });
+  }
+}
+
+// 이 기기에서 지운 사진을 저장소에서도 지웁니다. 실패하면 목록에 남겨 두고 다음 동기화 때 다시 해요.
+async function trashPhotos(c, pid) {
+  const trash = getSettings().photoTrash || [];
+  for (const t of trash) {
+    if (activeId() !== pid) return;
+    const valid = t && /^[a-z0-9]+$/i.test(String(t.id)) && /^[a-z0-9]+$/i.test(String(t.pid));
+    // 그 사이 되살린 기록이 이 사진을 다시 쓰고 있으면 지우지 않아요
+    const inUse = valid && t.pid === pid && meals().some((m) => m.photo === t.id);
+    if (valid && !inUse) {
+      const path = photoPath(t.pid, t.id);
+      const file = await getFile(c, path);
+      if (file && file.sha) await deleteFile(c, path, file.sha, '사진 삭제');
+    }
+    const s = getSettings();
+    setSettings({
+      photoTrash: (s.photoTrash || []).filter((x) => !(x.id === t.id && x.pid === t.pid)),
+      photoSynced: (s.photoSynced || []).filter((x) => x !== t.id),
+    });
   }
 }
 

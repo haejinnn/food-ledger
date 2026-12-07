@@ -36,8 +36,30 @@ function read(key, fallback) {
   }
 }
 
+// 저장 공간(보통 5MB 안팎)이 가득 차면 저장이 실패해요. 앱이 멈추지 않게 false를 돌려주고, 알릴 수 있게 표시해 둡니다.
 function write(key, value) {
-  localStorage.setItem(key, JSON.stringify(value));
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// 마지막으로 기록을 저장할 때 실패했는지 (설정 화면 경고용)
+let dataWriteFailed = false;
+export const storageFull = () => dataWriteFailed;
+
+/** 이 기기 브라우저에 기록이 차지하는 대략적인 크기(바이트) */
+export function localBytes() {
+  let n = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('fl.')) n += (k.length + (localStorage.getItem(k) || '').length) * 2;
+    }
+  } catch {}
+  return n;
 }
 
 function normalize(d) {
@@ -150,8 +172,11 @@ export function onChange(fn) {
 }
 
 function save(reason = 'local') {
-  write(dataKey(prof.active), data);
+  const ok = write(dataKey(prof.active), data);
+  dataWriteFailed = !ok;
   listeners.forEach((fn) => fn(reason));
+  // 화면에는 그대로 보이지만 이 기기에 남지 않았어요. 앱에서 알리고, 동기화가 켜져 있으면 저장소에는 올라가요.
+  if (!ok) listeners.forEach((fn) => fn('storage-full'));
 }
 
 export function uid() {
@@ -248,17 +273,23 @@ export function notify(reason) {
 function mergeCore(incoming) {
   const r = normalize(incoming);
   let changed = false;
+  const dropped = []; // 다른 기기에서 지웠거나 바꾼 끼니 사진 → 이 기기에서도 정리
   for (const kind of ['meals', 'purchases', 'templates', 'batches', 'workouts', 'foods']) {
     const map = new Map(data[kind].map((x) => [x.id, x]));
     for (const rec of r[kind]) {
       if (!rec || !rec.id) continue;
       const local = map.get(rec.id);
       if (!local || (rec.updatedAt || 0) > (local.updatedAt || 0)) {
+        if (kind === 'meals' && local && !local.deleted && local.photo && (rec.deleted || rec.photo !== local.photo)) dropped.push(local.photo);
         map.set(rec.id, rec);
         changed = true;
       }
     }
     data[kind] = [...map.values()];
+  }
+  if (dropped.length) {
+    const used = new Set(data.meals.filter((m) => !m.deleted && m.photo).map((m) => m.photo));
+    dropped.filter((id) => !used.has(id)).forEach((id) => deletePhoto(id));
   }
   if ((r.prefs.updatedAt || 0) > (data.prefs.updatedAt || 0)) {
     data.prefs = r.prefs;
@@ -308,6 +339,14 @@ export const putPhoto = (id, blob) => tx('readwrite', (s) => s.put(blob, id));
 export const getPhoto = (id) => tx('readonly', (s) => s.get(id)).catch(() => null);
 export const deletePhoto = (id) => tx('readwrite', (s) => s.delete(id)).catch(() => {});
 export const clearPhotos = () => tx('readwrite', (s) => s.clear()).catch(() => {});
+
+// 사용자가 이 기기에서 지운 사진: 기기에서 지우고, 동기화 때 저장소에서도 지우도록 적어 둡니다.
+export function discardPhoto(id, pid = prof.active) {
+  if (!id) return Promise.resolve();
+  const trash = (getSettings().photoTrash || []).filter((x) => !(x.id === id && x.pid === pid));
+  setSettings({ photoTrash: [...trash, { pid, id }] });
+  return deletePhoto(id);
+}
 
 // 사진은 긴 변 1080px JPEG로 줄여서 저장합니다 (용량 절약 + 동기화 속도).
 export async function resizeImage(file, max = 1080, quality = 0.82) {
