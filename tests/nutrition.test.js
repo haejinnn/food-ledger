@@ -144,7 +144,7 @@ test('만들어 둔 음식 한 끼에 곁들인 재료와 고른 음식도 더�
 test('찾기: 음식·재료·가공식품을 함께, 다른 이름으로 찾으면 그 이름으로', () => {
   freshUser();
   const names = (q) => N.searchFoods(q).map((x) => `${x.kind}:${x.name}`);
-  assert.deepEqual(names('올리브'), ['ing:올리브유']);
+  assert.deepEqual(names('올리브'), ['ing:올리브', 'ing:올리브유']); // 열매가 먼저, 그다음 기름
   assert.ok(names('아몬드 브리즈').includes('ing:아몬드브리즈'));
   assert.equal(N.searchFoods('아몬드브리즈')[0].product, true);
   assert.equal(names('라면')[0], 'dish:라면');
