@@ -289,3 +289,30 @@ test('장보기 목록끼리 같은 품목이 겹치지 않아요', () => {
   // 한 목록 안에서도 띄어쓰기만 다른 이름은 하나로
   assert.deepEqual(PL.addItems([{ name: '닭가슴살', done: false }], ['닭 가슴살', '현미']).map((x) => x.name), ['닭가슴살', '현미']);
 });
+
+test('매일 반복: 다음 날로, 밀린 걸 끝내면 오늘로', () => {
+  const t = { id: 'x', title: '물 2L', kind: 'etc', date: '2026-12-07', repeat: 'daily', done: true };
+  assert.equal(PL.nextRepeat(t, '2026-12-07').date, '2026-12-08');
+  assert.equal(PL.nextRepeat(t, '2026-12-10').date, '2026-12-10');
+  assert.equal(PL.repeatLabel(t), '매일');
+});
+
+test('요일 고르기: 월·수·금이면 그다음 고른 요일로', () => {
+  // 2026-12-07 월, 12-09 수, 12-11 금
+  const t = { id: 'x', title: '도시락', kind: 'prep', date: '2026-12-07', repeat: 'weekly', days: [1, 3, 5], done: true };
+  assert.equal(PL.nextRepeat(t, '2026-12-07').date, '2026-12-09');
+  assert.equal(PL.nextRepeat({ ...t, date: '2026-12-11' }, '2026-12-11').date, '2026-12-14');
+  // 한참 지나서 끝내면 오늘이나 그 뒤의 고른 요일로
+  assert.equal(PL.nextRepeat(t, '2026-12-10').date, '2026-12-11');
+  assert.equal(PL.repeatLabel(t), '매주 월·수·금');
+  assert.equal(PL.repeatLabel({ ...t, days: [1, 2, 3, 4, 5] }), '평일');
+  assert.equal(PL.repeatLabel({ ...t, days: [6, 0] }), '주말');
+  assert.equal(PL.repeatLabel({ ...t, days: undefined }), '매주');
+});
+
+test('반복 값 맞추기: 일곱 요일이면 매일, 요일이 없으면 날짜의 요일', () => {
+  assert.deepEqual(PL.normalizeRepeat({ repeat: 'weekly', days: [0, 1, 2, 3, 4, 5, 6] }), { repeat: 'daily', days: undefined });
+  assert.deepEqual(PL.normalizeRepeat({ repeat: 'weekly', days: [], date: '2026-12-09' }), { repeat: 'weekly', days: [3] });
+  assert.deepEqual(PL.normalizeRepeat({ repeat: 'weekly', days: [5, 1, 1, 9] }), { repeat: 'weekly', days: [1, 5] });
+  assert.deepEqual(PL.normalizeRepeat({ repeat: 'monthly', days: [1] }), { repeat: '', days: undefined });
+});

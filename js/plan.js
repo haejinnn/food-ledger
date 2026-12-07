@@ -1,6 +1,6 @@
 // 준비할 일(밀프랩·손질·장보기)을 날짜별로 묶고, 미리 해 두면 좋은 일을 추천합니다.
 import { todos, TODO_KINDS } from './store.js';
-import { addDays, parse, pantry, openBatches } from './stats.js';
+import { addDays, parse, pantry, openBatches, DOW as DOW_NAMES } from './stats.js';
 
 const byDate = (a, b) => (a.date || '9999') < (b.date || '9999') ? -1 : (a.date || '9999') > (b.date || '9999') ? 1 : (a.createdAt || 0) - (b.createdAt || 0);
 
@@ -62,11 +62,50 @@ export function upcomingTodos(today, limit = 4, list = todos()) {
   return { items: open.slice(0, limit), more: Math.max(0, open.length - limit), total: list.filter((t) => !t.done).length };
 }
 
-/** 매주 반복하는 일을 끝냈을 때 만들 다음 할 일 (반복이 아니면 null) */
+// ---- 반복: 매일, 또는 고른 요일마다 ----
+// repeat: '' | 'daily' | 'weekly', days: [0~6] (0 일요일). 예전 'weekly'처럼 days가 없으면 할 일 날짜의 요일
+/** 월요일부터 보여 줄 요일 순서 */
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+/** 반복하는 요일 목록 (반복이 아니면 빈 목록) */
+export function repeatDays(t, today = '') {
+  if (t.repeat === 'daily') return [0, 1, 2, 3, 4, 5, 6];
+  if (t.repeat !== 'weekly') return [];
+  const ds = [...new Set((Array.isArray(t.days) ? t.days : []).map(Number).filter((n) => n >= 0 && n <= 6))];
+  if (ds.length) return ds.sort((a, b) => a - b);
+  const base = t.date || today;
+  return base ? [parse(base).getDay()] : [];
+}
+
+/** '매일', '매주 월·수·금', '평일', '주말', '매주' */
+export function repeatLabel(t) {
+  if (t.repeat === 'daily') return '매일';
+  if (t.repeat !== 'weekly') return '';
+  if (!Array.isArray(t.days) || !t.days.length) return '매주';
+  const ds = repeatDays(t);
+  if (ds.length === 7) return '매일';
+  if (ds.join() === '1,2,3,4,5') return '평일';
+  if (ds.join() === '0,6') return '주말';
+  return `매주 ${WEEK_ORDER.filter((d) => ds.includes(d)).map((d) => DOW_NAMES[d]).join('·')}`;
+}
+
+/** 저장할 반복 값 맞추기: 일곱 요일을 다 고르면 매일, 요일이 하나도 없으면 날짜의 요일 */
+export function normalizeRepeat(t, today = '') {
+  const repeat = t.repeat === 'daily' || t.repeat === 'weekly' ? t.repeat : '';
+  if (repeat !== 'weekly') return { repeat, days: undefined };
+  const days = repeatDays({ ...t, repeat }, today);
+  if (days.length === 7) return { repeat: 'daily', days: undefined };
+  return { repeat, days };
+}
+
+/** 반복하는 일을 끝냈을 때 만들 다음 할 일 (반복이 아니면 null)
+ *  다음 날짜: 원래 날짜 다음이면서 오늘이나 그 뒤인, 반복하는 요일 중 가장 빠른 날 */
 export function nextRepeat(t, today) {
-  if (!t.repeat || t.repeat !== 'weekly') return null;
-  let date = addDays(t.date || today, 7);
-  while (date < today) date = addDays(date, 7); // 한참 지나서 끝냈으면 앞으로 오는 같은 요일로
+  const ds = repeatDays(t, today);
+  if (!ds.length) return null;
+  const base = t.date || today;
+  let date = addDays(base, 1);
+  for (let i = 0; i < 800 && (date < today || !ds.includes(parse(date).getDay())); i++) date = addDays(date, 1);
   const { id, createdAt, updatedAt, done, doneAt, batchId, purchaseId, nextId, ...rest } = t;
   // 장보기 목록은 체크를 모두 풀어서 다시 넣어요
   if (Array.isArray(rest.items)) rest.items = rest.items.map((it) => ({ ...it, done: false }));

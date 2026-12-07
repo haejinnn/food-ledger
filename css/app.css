@@ -829,3 +829,10 @@ li.todo.drag-src { opacity: .35; }
 .req-ck { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
 .req-ck .box { width: 18px; height: 18px; border: 1.5px solid var(--line); border-radius: 5px; display: grid; place-items: center; color: #fff; }
 .req-ck[aria-pressed='true'] .box { background: var(--accent, #2F6B4F); border-color: var(--accent, #2F6B4F); }
+/* 할 일 반복: 매일 · 요일 고르기 */
+.todo-form .field > .lbl { font-size: var(--t-xs); margin-bottom: 6px; color: var(--muted); }
+.todo-form .field > .lbl small { font-weight: 400; margin-left: 4px; }
+.dow-chips { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+.dow-chips[hidden] { display: none; }
+.dow { min-height: 36px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--card); color: var(--muted); font: inherit; font-size: var(--t-sm); cursor: pointer; padding: 0; }
+.dow[aria-pressed="true"] { background: var(--accent, #2F6B4F); border-color: var(--accent, #2F6B4F); color: #fff; font-weight: 700; }

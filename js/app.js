@@ -656,7 +656,8 @@ function todoItem(t, drag = false) {
   const ps = t.kind === 'prep' && pg.total && !t.done ? PL.prepStock(t.items) : null;
   if (ps) bits.push(ps.need ? `재료 ${ps.need}개 사야 해요` : '재료 다 있어요');
   else if (pg.total && isShop) bits.push(t.done ? `${pg.total}개` : `${pg.done}/${pg.total} 샀어요`);
-  if (t.repeat === 'weekly') bits.push('매주');
+  const rl = PL.repeatLabel(t);
+  if (rl) bits.push(rl);
   const late = !t.done && t.date && t.date < T.today();
   const k = S.TODO_KINDS[t.kind] || S.TODO_KINDS.etc;
   const lotTip = (x) => (x.have ? `냉장고: ${x.lots.map((l) => `${l.name} ${T.amountText(l.left, l.kind, l.unit)}`).join(', ')}` : '냉장고에 없어요');
@@ -754,6 +755,7 @@ function openTodo(id, preset = {}) {
   };
   const d = F.d;
   d.items = Array.isArray(d.items) ? d.items : [];
+  d.repeat = d.repeat || '';
   openSheet(`
   <form class="sheet-form todo-form" data-form="todo" novalidate>
     <div class="sheet-h">
@@ -796,7 +798,10 @@ function openTodo(id, preset = {}) {
       <p class="hint" id="td-stock" role="status"></p>
       <label class="td-line td-toshop" id="td-toshop-f" hidden><span>없는 재료 <b id="td-toshop-n">0</b>개 장보기에도 넣기 <small>저장할 때</small></span><input type="checkbox" id="td-toshop" data-action="td-toshop"></label>
     </div>
-    <label class="td-line td-repeat"><span>매주 반복 <small>끝내면 다음 주에 다시</small></span><input type="checkbox" data-f="repeat" ${d.repeat === 'weekly' ? 'checked' : ''}></label>
+    <div class="field td-repeat-f" role="group" aria-labelledby="td-rep-lbl"><span class="lbl" id="td-rep-lbl">반복 <small class="muted">끝내면 다음 날짜로 다시 생겨요</small></span>
+      <div class="seg cols3">${[['', '안 함'], ['daily', '매일'], ['weekly', '요일 고르기']].map(([k, l]) => `<button type="button" class="chip" data-group="repeat" data-val="${k}">${l}</button>`).join('')}</div>
+      <div class="dow-chips" id="td-days" aria-label="반복할 요일">${PL.WEEK_ORDER.map((n) => `<button type="button" class="dow" data-action="td-day" data-d="${n}" aria-pressed="false">${T.DOW[n]}</button>`).join('')}</div>
+    </div>
     <div class="field"><label for="td-memo" class="visually-hidden">메모</label>
       <textarea id="td-memo" class="input" data-f="memo" rows="1" maxlength="200" placeholder="메모 (순서, 양념…)">${esc(d.memo || '')}</textarea>
     </div>
@@ -817,6 +822,11 @@ function refreshTodo() {
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
   $('#td-kind-hint', sheet).textContent = (S.TODO_KINDS[d.kind] || {}).hint || '';
   $('#td-serv-f', sheet).hidden = d.kind !== 'prep';
+  // 요일 고르기를 누르면 할 일 날짜의 요일부터 골라 둬요
+  if (d.repeat === 'weekly' && !(Array.isArray(d.days) && d.days.length)) d.days = PL.repeatDays({ ...d, days: [] }, T.today());
+  const ds = d.repeat === 'weekly' ? d.days.map(Number) : [];
+  $('#td-days', sheet).hidden = d.repeat !== 'weekly';
+  $$('#td-days [data-d]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(ds.includes(Number(b.dataset.d)))));
   const listKind = d.kind === 'shop' || d.kind === 'prep';
   $('#td-items-f', sheet).hidden = !listKind;
   $('#td-items-lbl', sheet).textContent = d.kind === 'prep' ? '재료' : '살 것';
@@ -928,7 +938,10 @@ function saveTodo() {
   if (!d.items.length) delete d.items;
   d.memo = (d.memo || '').trim();
   d.servings = d.kind === 'prep' ? Math.max(1, num(d.servings) || 1) : '';
-  d.repeat = d.repeat === 'weekly' ? 'weekly' : '';
+  const rp = PL.normalizeRepeat(d, T.today());
+  d.repeat = rp.repeat;
+  if (rp.days) d.days = rp.days;
+  else delete d.days;
   const isNew = F.isNew;
   const toShop = d.kind === 'prep' && !d.done && F.toShop !== false && !$('#td-toshop-f', sheet).hidden;
   closeSheet();
@@ -3372,6 +3385,15 @@ document.addEventListener('click', async (e) => {
   const a = btn.dataset.action;
   const n = Number(btn.dataset.n);
   switch (a) {
+    case 'td-day': {
+      // 요일을 여러 개 고를 수 있어요 (마지막 하나는 끄지 않아요)
+      const v = Number(btn.dataset.d);
+      const cur = (F.d.days || []).map(Number);
+      const next = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+      if (!next.length) return toast('요일을 하나 이상 골라 주세요');
+      F.d.days = next.sort((x, y) => x - y);
+      return refreshTodo();
+    }
     case 'add-meal':
       return openMeal();
     case 'edit-meal':
