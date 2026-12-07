@@ -652,7 +652,7 @@ const isOpen = (key) => (key in todoFold() ? !!todoFold()[key] : !!TODO_OPEN_DEF
 function homeTodos() {
   const { items, more, total } = PL.upcomingTodos(T.today());
   const folded = !!S.getSettings().homeTodoFolded;
-  const head = `<div class="section-h"><h2><button class="fold-h plain" data-action="home-todo-fold" aria-expanded="${!folded}">준비할 일${folded && total ? ` <small class="muted">${total}</small>` : ''}${svg(folded ? P.right : P.down, 16, 2)}</button></h2><span><a class="link-btn" href="#orders" data-action="goto-todo">${total ? `전체 ${total}` : '목록'} ›</a> <button class="link-btn" data-action="add-todo">+ 추가</button></span></div>`;
+  const head = `<div class="section-h"><h2><button class="fold-h plain" data-action="home-todo-fold" aria-expanded="${!folded}">할 일${folded && total ? ` <small class="muted">${total}</small>` : ''}${svg(folded ? P.right : P.down, 16, 2)}</button></h2><span><a class="link-btn" href="#orders" data-action="goto-todo">${total ? `전체 ${total}` : '목록'} ›</a> <button class="link-btn" data-action="add-todo">+ 추가</button></span></div>`;
   if (folded) return `<section class="sec">${head}</section>`;
   if (!items.length)
     return `<section class="sec">${head}<p class="hint">${
@@ -808,7 +808,7 @@ function completeTodo(id, extra = {}, quiet = false) {
 const ORDER_TABS = [
   ['list', '지출 내역', '장보기·지출'],
   ['pantry', '냉장고', '냉장고'],
-  ['todo', '준비할 일', '준비할 일'],
+  ['todo', '할 일', '할 일'],
   ['price', '가격 비교', '가격 비교'],
 ];
 function orderTabs() {
