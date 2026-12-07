@@ -2,6 +2,8 @@
 // 글자 인식(Tesseract.js)은 이 기기 브라우저 안에서만 돌아갑니다. 이미지는 어디에도 올라가지 않아요.
 // 처음 한 번은 인식 프로그램과 한글 데이터(약 10MB)를 내려받고, 그다음부터는 브라우저에 저장된 것을 씁니다.
 
+import { INGREDIENTS, DISHES } from './foods.js';
+
 const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 
 let workerP = null;
@@ -260,17 +262,167 @@ function cleanName(s) {
 // 상품명에서 핵심 단어만 남깁니다: '광식이농장 줄기째 수확해 더 신선한 토마토' → '토마토'
 // 한국어 상품명은 대개 마지막 단어가 품목이라, 끝의 등급·포장 말을 건너뛰고 마지막 단어를 고른 뒤
 // 앞에 붙은 수식어(햇·통·국산·유기농 등)를 떼어 냅니다.
-const TAIL_SKIP = /^(특|특품|특대|대|중|소|대용량|실속|가정용|벌크|세트|기획|증정|행사|한정|선물|못난이|정품|상품|외|등|포함)$/;
+const TAIL_SKIP = /^(특|특품|특대|대|중|소|대용량|실속|가정용|벌크|세트|기획|증정|행사|한정|선물|못난이|정품|상품|외|등|포함|로얄과|특과|대과|중과|소과|꼬마|알뜰|소포장)$/;
 const PREFIX = /^(국내산|국산|수입산|유기농|무농약|친환경|무항생제|냉동|냉장|손질|세척|햇|통|생)(?=[가-힣]{2,})/;
+// 마지막 낱말이 재료·음식 이름이 아니면(부산어묵 바른사각), 앞쪽에서 재료·음식 이름으로 끝나는 낱말을 골라요
+let KNOWN = null;
+const knownFood = (w) => {
+  if (!KNOWN) KNOWN = [...new Set([...INGREDIENTS, ...DISHES].map((x) => x.name.replace(/\s+/g, '')))];
+  // 한 글자 이름(귤·무·배)은 짧은 낱말 끝에서만 봐요 (감귤 ○, 바른사각의 '각' ×)
+  return KNOWN.some((n) => (n.length >= 2 ? w.endsWith(n) : w.length <= 3 && w.endsWith(n)));
+};
 export function coreName(name) {
   const words = String(name || '')
     .replace(/[()\[\]]/g, ' ')
     .split(/\s+/)
     .filter((w) => /[가-힣a-zA-Z]/.test(w));
   while (words.length > 1 && TAIL_SKIP.test(words[words.length - 1])) words.pop();
+  if (words.length > 1 && !knownFood(words[words.length - 1])) {
+    const i = words.findLastIndex((x) => knownFood(x));
+    if (i >= 0) words.length = i + 1;
+  }
   let w = words[words.length - 1] || String(name || '');
   for (let i = 0; i < 2; i++) w = w.replace(PREFIX, '');
   return w.slice(0, 20);
+}
+
+// ---------- 쇼핑몰 주문 화면: 품목마다 '상품명 → 옵션명 → 금액' 묶음으로 나오는 꼴 (컬리·네이버 등) ----------
+// 앱 주문 상세: [배송 안내] → 상품명(길면 …) → 옵션명: 상품명 | 1개 (-할인) → 낸 금액 [원래 금액] → 상품주문번호 · 취소요청
+// 웹 주문 내역: 상품명 → 옵션명: 상품명 | 1개 → 금액 (품목 사이에 다른 줄이 없어요)
+// 마트 영수증처럼 읽으면 할인 금액(-1,500원)이나 원래 금액을 가격으로, 배송 안내 줄을 이름으로 잘못 읽어서 따로 읽습니다.
+// '옵션명'은 을션명·올션명·음션명으로, 짧게는 'BUY:'·'24%:'처럼 엉뚱하게 읽히기도 해요.
+const OPT_LABEL_RE = /[옵을올음움읍]\s*션\s*명?[^가-힣[(]{0,3}/g;
+const ORDER_RE = /[옵을올음움읍]\s*션\s*명|옵\s*션\s*[:：]|상품\s*주문\s*번호/;
+// 묶음이 끝나는 줄: 주문 번호, 취소·교환 버튼, 결제·배송 상태, '12. 8.(화) 07:00까지 배송' 같은 배송 안내
+const ORDER_END_RE = /주문\s*번호|취소\s*요청|교환|반품|결제\s*완료|배송\s*완료|배송\s*중|구매\s*확정|상품\s*준비|\d{1,2}\s*:\s*\d{2}\s*까지|까지\s*배송|도착\s*예정|주문\s*상세|주문\s*일자|주문\s*일시/;
+// 금액 줄이지만 품목이 아닌 것
+const ORDER_SKIP_RE = /할인|배송비|적립|쿠폰|포인트|상품\s*금액|주문\s*금액|금액\s*합계|소\s*계/;
+// 할인 금액: (-1,500원), 줄 끝의 '(-' (다음 줄로 넘어간 할인), 줄 앞의 '500원)' (넘어온 할인)
+const DISCOUNT_RE = /\(\s*-\s*[\d,.]+\s*원?\s*\)?|\(\s*-?\s*$/g;
+const DISCOUNT_TAIL_RE = /^\s*-?\s*[\d,.]+\s*원?\s*\)\s*$/;
+// 옵션 끝의 수량: 1개, 2개 (1개가 17·17H·171·174·[17]로 읽히기도 해요)
+const ORDER_QTY_RE = /\s*(?:(\d{1,2})\s*개(?!입)|\[?\s*1\s*7\s*[H4l1]?\s*\]?\)?)\s*$/;
+const QTY_LINE_RE = /^수\s*량\s*[:：]?\s*(\d{1,3})\s*개?$/;
+// '양파 1.5kg 외 6건'처럼 품목을 접어 둔 줄
+const FOLDED_RE = /외\s*\d+\s*(?:건|개)/;
+
+// 캡처 왼쪽 상품 사진이 글자로 읽힌 부분(줄 앞 짧은 덩어리 + 큰 공백)을 떼어 냅니다
+function dropThumb(raw) {
+  const m = raw.match(/^\s*(.{1,6}?)\s{2,}(?=\S)/);
+  if (m && m[1].replace(/\s/g, '').length <= 5 && hangul(m[1]) <= 1) return raw.slice(m[0].length);
+  return raw;
+}
+
+// 옵션 줄이면 옵션 글자를, 아니면 null (명찰을 잘못 읽은 'BUY:' 꼴은 상품명 다음 줄일 때만 옵션으로 봐요)
+function optionText(body, afterTitle) {
+  let last = null;
+  for (const m of body.matchAll(OPT_LABEL_RE)) last = m;
+  if (last) return body.slice(last.index + last[0].length).replace(/^[\s:;,.|：]+/, '').trim();
+  const m = afterTitle && body.match(/^[^\s가-힣]{1,5}\s*[:;：]\s*/);
+  return m ? body.slice(m[0].length).trim() : null;
+}
+
+// 상품 이름을 용량·개수와 함께 다듬어요
+// - 3009 → 300g, 1<0 → 1kg, 1.569 → 1.5kg (g·kg를 잘못 읽은 것), 240g X 3 → 240g 3개, '콩나물300g' → '콩나물 300g'
+// - 잘려 읽힌 브랜드 괄호(6365] …)와 말줄임(…)은 뺍니다
+function orderName(s) {
+  const t = s
+    .replace(/(?:\.{2,}|…)\s*$/, '')
+    .replace(/^[^가-힣[]*\]\s*/, '')
+    .replace(/(\d{2,4}0)[9q](?=[\s,.xX×)]|$)/g, '$1g')
+    .replace(/(\d+\.\d+)\s*[6b][9g](?=[\s,.xX×)]|$)/g, '$1kg')
+    .replace(/(\d+(?:\.\d+)?)\s*[<kK][8gqe90]/g, '$1kg')
+    .replace(/(\d+(?:\.\d+)?)\s*(kg|g|ml|L)\s*[xX×]\s*(\d{1,2})(?!\d)/gi, '$1$2, $3개')
+    .replace(/([가-힣])(\d)/g, '$1 $2');
+  return cleanName(t);
+}
+
+// 글자 그대로 적힌 무게·부피(1.5kg, 300g, 1L)
+function literalSize(s) {
+  const m = String(s || '').match(/(\d+(?:\.\d+)?)\s*(kg|g|ml|L)(?![a-zA-Z])/i);
+  const f = m && fixSpec(m[1] + m[2]);
+  return f && f.kind === 'w' ? f.text : '';
+}
+
+// 상품명 줄과 옵션 줄 중 나은 쪽을 골라 품목 하나로 만듭니다
+function orderItem(b) {
+  const tText = b.title.join(' ');
+  const oText = b.option || '';
+  const named = (x) => x && /(?:^|[^\d가-힣])[가-힣]/.test(x.name);
+  // 상품명이 잘렸으면(…) 옵션을, 아니면 상품명을 먼저 봐요. 재료·음식 이름으로 읽힌 쪽이 있으면 그쪽을 써요
+  const order = /(?:\.{2,}|…)\s*$/.test(tText) ? [oText, tText] : [tText, oText];
+  const cands = order.filter(Boolean).map(orderName).filter(named);
+  if (!cands.length) return null;
+  const c = cands.find((x) => knownFood(coreName(x.name))) || cands[0];
+  // 무게: 글자 그대로 적힌 값 → 고쳐 읽은 값. 점 하나만 빠진 값(15kg ↔ 1.5kg)이 같이 있으면 점 있는 쪽을 믿어요
+  const weights = [literalSize(oText), literalSize(tText), ...cands.map((x) => (/(?:k?g|ml|L)$/.test(x.size) ? x.size : ''))].filter(Boolean);
+  let size = weights[0] || c.size || cands.map((x) => x.size).find(Boolean) || '';
+  const dotted = weights.find((w) => w.includes('.') && w.replace('.', '') === size.replace('.', ''));
+  if (dotted) size = dotted;
+  const qty = Math.max(b.qty, ...cands.map((x) => x.qty));
+  return { name: coreName(c.name), full: c.name, size: qty > 1 ? (size ? `${size}×${qty}` : `${qty}개`) : size, price: b.price, qty };
+}
+
+function parseOrderBlocks(lines) {
+  const items = [];
+  let folded = 0; // 접힌 줄(외 N건)의 금액: 품목은 모르지만 결제 금액으로 써요
+  let b = null;
+  const start = () => (b = { title: [], option: '', inOption: false, price: 0, qty: 1, folded: false });
+  const finish = () => {
+    if (b && b.price) {
+      if (b.folded) folded += b.price;
+      else {
+        const it = orderItem(b);
+        if (it) items.push(it);
+      }
+    }
+    b = null;
+  };
+  for (const raw of lines) {
+    const line = normalize(dropThumb(raw));
+    if (!line) continue;
+    if (ORDER_END_RE.test(line) || TOTAL_RE.test(line) || ORDER_SKIP_RE.test(line)) {
+      finish();
+      continue;
+    }
+    if (!b) start();
+    const ql = line.match(QTY_LINE_RE);
+    if (ql) {
+      b.qty = Math.max(1, +ql[1]);
+      continue;
+    }
+    if (DISCOUNT_TAIL_RE.test(line)) continue; // 윗줄에서 넘어온 할인 금액
+    const body = line.replace(DISCOUNT_RE, ' ').replace(/\s+/g, ' ').trim();
+    if (!body) continue;
+    const ps = prices(body);
+    const rest = ps.length ? body.slice(0, ps[0].index) + body.slice(ps[ps.length - 1].end) : body;
+    // 금액만 있는 줄 = 낸 금액이고 이 품목의 끝. 원래 금액(줄 그은 값)이 같이 읽히면 작은 쪽이 낸 금액이에요
+    if (ps.length && hangul(rest.replace(/원|개/g, '')) <= 1) {
+      const m = rest.match(/(\d{1,3})\s*개/);
+      if (m) b.qty = Math.max(b.qty, +m[1]);
+      b.price = Math.min(...ps.map((p) => p.v));
+      finish();
+      continue;
+    }
+    if (FOLDED_RE.test(body)) b.folded = true;
+    const opt = optionText(body, b.title.length > 0 && !b.option);
+    if (opt !== null) {
+      b.inOption = true;
+      b.option = opt;
+    } else if (b.inOption) {
+      // 옵션이 다음 줄로 넘어간 부분: 글자나 용량(gX3)이 있으면 이어 붙여요 (줄바꿈은 낱말 중간에서도 일어나서 붙여 써요)
+      if (hangul(body) >= 1 || /^[a-zA-Z]{1,3}\s*[xX×\d]/.test(body)) b.option += body;
+      else continue;
+    } else if (hangul(body) >= 2) b.title.push(body);
+    else continue;
+    const qm = b.option.match(ORDER_QTY_RE);
+    if (qm && qm.index > 0) {
+      if (qm[1]) b.qty = Math.max(1, +qm[1]);
+      b.option = b.option.slice(0, qm.index).trim();
+    }
+  }
+  finish();
+  return { items, folded };
 }
 
 /** 인식한 글자 → { store, date, items:[{name, size, price, qty}], total } */
@@ -295,6 +447,22 @@ export function parseReceipt(text) {
     if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) res.date = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   }
 
+  // 쇼핑몰 주문 상세 화면이면 블록 단위로 읽어요 (사진 칸 공백을 보려고 다듬기 전 줄을 넘겨요)
+  if (ORDER_RE.test(all)) {
+    const rawLines = String(text || '').split(/\r?\n/);
+    const { items, folded } = parseOrderBlocks(rawLines);
+    if (items.length || folded) {
+      res.items = items;
+      for (const l of lines) if (TOTAL_RE.test(l)) {
+        const ps = prices(l);
+        if (ps.length) res.total = Math.max(res.total, ps[ps.length - 1].v);
+      }
+      // 품목을 접어 둔 캡처(외 N건)는 품목 대신 결제 금액만 채워요
+      if (!res.total && folded) res.total = folded;
+      return res;
+    }
+  }
+
   let pending = [];
   for (const raw of lines) {
     const ps = prices(raw);
@@ -315,7 +483,7 @@ export function parseReceipt(text) {
       if (pending.length > 3) pending.shift();
       continue;
     }
-    if (SKIP_RE.test(line) || /할인|배송비|결제|현금|카드|합\s*계|소\s*계/.test(line)) {
+    if (SKIP_RE.test(line) || /할인|배송비|결제|현금|카드|합\s*계|소\s*계|상품\s*금액|주문\s*금액/.test(line)) {
       pending = [];
       continue;
     }
@@ -330,8 +498,14 @@ export function parseReceipt(text) {
       if (mid) qty = Math.max(1, +mid[1]);
     }
     // 한 줄에 이름과 금액이 같이 있으면(마트 영수증) 그 이름을, 아니면(쇼핑몰 캡처) 윗줄 이름을 씁니다
-    const c = cleanName(hangul(before) >= 3 || !pending.length ? before : pending.join(' '));
+    const nameText = hangul(before) >= 3 || !pending.length ? before : pending.join(' ');
     pending = [];
+    // '양파 1.5kg 외 6건'처럼 품목을 접어 둔 줄은 품목이 아니라 그 주문의 결제 금액이에요
+    if (FOLDED_RE.test(nameText)) {
+      res.total += price;
+      continue;
+    }
+    const c = cleanName(nameText);
     if (!c.name || hangul(c.name) < 1) continue;
     qty = Math.max(qty, c.qty);
     const size = qty > 1 ? (c.size ? `${c.size}×${qty}` : `${qty}개`) : c.size;
