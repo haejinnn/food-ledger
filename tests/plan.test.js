@@ -67,8 +67,9 @@ test('할 일 추천: 오래된 재료, 거의 다 쓴 재료, 이미 적은 일
   assert.equal(prep[0].title, '양배추로 밀프랩');
   assert.equal(PL.todoIdeas('prep', { lots: [{ name: '계란', age: 9, left: 5, amount: 30 }], batches: [], list: [] })[0].title, '계란으로 밀프랩');
   assert.ok(prep.length <= 6);
-  const shop = PL.todoIdeas('shop', { lots, batches: [], list: [] });
-  assert.equal(shop[0].title, '우유 사기');
+  // 거의 다 쓴 재료는 장보기 목록의 '살 것' 추천으로 보여요
+  assert.deepEqual(PL.lowItems(lots), ['우유']);
+  assert.equal(PL.todoIdeas('shop', { lots, batches: [], list: [] })[0].title, '장보기');
   const again = PL.todoIdeas('prep', { lots, batches: [], list: [{ title: '양배추로 밀프랩', done: false }] });
   assert.ok(!again.some((x) => x.title === '양배추로 밀프랩'));
   const ending = PL.todoIdeas('prep', { lots: [], batches: [{ info: { left: 1 } }], list: [] });
@@ -134,4 +135,93 @@ test('끌어서 옮기기: 묶음별 새 날짜, 이미 맞는 날짜면 그대�
   assert.equal(PL.groupDate('someday', TODAY, TODAY), '');
   assert.equal(PL.groupDate('overdue', TODAY, ''), null);
   assert.equal(PL.groupDate('done', TODAY, ''), null);
+});
+
+test('장보기 목록: 한 번에 여러 개 넣기, 체크, 진행', () => {
+  assert.deepEqual(PL.splitItems(['우유, 계란', '두부·양파,, 우유', '- 대파'].join('\n')),['우유', '계란', '두부', '양파', '대파']);
+  assert.deepEqual(PL.splitItems('  '), []);
+  let items = PL.addItems([], ['우유', '계란']);
+  items = PL.addItems(items, ['계란', '두부']);
+  assert.deepEqual(items.map((x) => x.name), ['우유', '계란', '두부']);
+  const t = { title: '장보기', kind: 'shop', items };
+  assert.deepEqual(PL.shopProgress(t), { done: 0, total: 3 });
+  const t2 = PL.toggleItem(t, 1);
+  assert.deepEqual(PL.shopProgress(t2), { done: 1, total: 3 });
+  assert.equal(t.items[1].done, false); // 원래 할 일은 그대로
+  assert.deepEqual(PL.shopProgress(PL.toggleItem(t2, 1)), { done: 0, total: 3 });
+  assert.deepEqual(PL.shopProgress({ title: '냉장고 정리' }), { done: 0, total: 0 });
+});
+
+test('장보기 목록: 매주 반복하면 체크를 풀고 다시 넣어요', () => {
+  const t = { id: 'x', title: '장보기', kind: 'shop', date: TODAY, repeat: 'weekly', done: true, purchaseId: 'p1', items: [{ name: '우유', done: true }, { name: '계란', done: false }] };
+  const nx = PL.nextRepeat(t, TODAY);
+  assert.equal(nx.date, '2026-12-16');
+  assert.deepEqual(nx.items, [{ name: '우유', done: false }, { name: '계란', done: false }]);
+  assert.equal(nx.purchaseId, undefined);
+});
+
+test('장보기에 하나 넣기: 가장 빠른 장보기 할 일에 더하고, 없으면 새로 만들어요', () => {
+  const none = PL.addToShop('두부', TODAY, []);
+  assert.equal(none.created, true);
+  assert.equal(none.todo.kind, 'shop');
+  assert.deepEqual(none.todo.items, [{ name: '두부', done: false }]);
+  const list = [
+    { id: 'a', title: '주말 장보기', kind: 'shop', date: '2026-12-12', done: false, items: [{ name: '우유', done: false }] },
+    { id: 'b', title: '장보기', kind: 'shop', date: '2026-12-10', done: false },
+    { id: 'c', title: '끝난 장보기', kind: 'shop', date: '2026-12-01', done: true },
+  ];
+  const r = PL.addToShop('두부', TODAY, list);
+  assert.equal(r.todo.id, 'b');
+  assert.deepEqual(r.todo.items, [{ name: '두부', done: false }]);
+  assert.equal(PL.addToShop('우유', TODAY, [list[0]]).dup, true);
+});
+
+test('밀프랩 재료: 냉장고에 있는 것과 사야 할 것을 나눠요', () => {
+  const lots = [
+    { name: '하림 닭가슴살 1kg', left: 600, amount: 1000, kind: 'g', unit: '', age: 2 },
+    { name: '브로콜리', left: 1, amount: 1, kind: 'pt', unit: '', age: 6 },
+    { name: '현미', left: 2000, amount: 4000, kind: 'g', unit: '', age: 20 },
+  ];
+  assert.equal(PL.findLots('닭가슴살', lots).length, 1); // 이름 일부만 맞아도
+  assert.equal(PL.findLots('브로 콜리', lots).length, 1); // 띄어쓰기는 무시
+  assert.equal(PL.findLots('소', lots).length, 0); // 한 글자는 일부 맞춤으로 찾지 않아요
+  const r = PL.prepStock([{ name: '닭가슴살' }, { name: '브로콜리' }, { name: '양파' }], lots);
+  assert.deepEqual(r.list.map((x) => [x.name, x.have]), [['닭가슴살', true], ['브로콜리', true], ['양파', false]]);
+  assert.equal(r.have, 2);
+  assert.equal(r.need, 1);
+  assert.deepEqual(PL.pantryNames(lots), ['현미', '브로콜리', '하림 닭가슴살 1kg']); // 오래된 것부터
+});
+
+test('A 방식: 밀프랩의 없는 재료를 장보기 목록에 한 번 복사해요', () => {
+  const lots = [{ name: '계란', left: 10, amount: 30, kind: 'ea', unit: '개', age: 3, size: '30구', price: 8900 }];
+  const prep = { id: 'p1', title: '주말 밀프랩', kind: 'prep', date: '2026-12-12', done: false, items: [{ name: '계란' }, { name: '닭가슴살' }, { name: '브로콜리' }] };
+  // 장보기 할 일이 없으면 밀프랩 전날로 새로 만들어요
+  const r1 = PL.prepToShop(prep, TODAY, [prep], lots);
+  assert.equal(r1.created, true);
+  assert.equal(r1.todo.date, '2026-12-11');
+  assert.deepEqual(r1.todo.items, [{ name: '닭가슴살', done: false, from: 'p1' }, { name: '브로콜리', done: false, from: 'p1' }]);
+  // 밀프랩 날까지 있는 장보기 중 가장 빠른 것에 넣고, 이미 있는 이름은 빼요
+  const shopA = { id: 's1', title: '장보기', kind: 'shop', date: '2026-12-10', done: false, items: [{ name: '닭가슴살', done: false }] };
+  const shopLate = { id: 's2', title: '다음 주 장보기', kind: 'shop', date: '2026-12-20', done: false };
+  const r2 = PL.prepToShop(prep, TODAY, [prep, shopA, shopLate], lots);
+  assert.equal(r2.todo.id, 's1');
+  assert.deepEqual(r2.added, ['브로콜리']);
+  // 다시 눌러도 더 넣을 게 없으면 아무것도 바꾸지 않아요
+  const r3 = PL.prepToShop(prep, TODAY, [prep, r2.todo], lots);
+  assert.equal(r3.todo, null);
+  // 지난 밀프랩이면 오늘 날짜로 만들어요
+  assert.equal(PL.prepToShop({ ...prep, date: '2026-12-01' }, TODAY, [], lots).todo.date, TODAY);
+  // 다 있으면 넣을 게 없어요
+  assert.equal(PL.prepToShop({ ...prep, items: [{ name: '계란' }] }, TODAY, [], lots).todo, null);
+});
+
+test('만들었어요: 밀프랩 재료로 대량 조리 재료를 채워요', () => {
+  const lots = [
+    { name: '하림 닭가슴살 1kg', size: '1kg', price: 12900, left: 1000, amount: 1000, kind: 'g', age: 9 },
+    { name: '하림 닭가슴살 1kg', size: '1kg', price: 11900, left: 1000, amount: 1000, kind: 'g', age: 1 },
+  ];
+  assert.deepEqual(PL.prepIngredients([{ name: '닭가슴살' }, { name: '양파' }], lots), [
+    { name: '하림 닭가슴살 1kg', size: '1kg', price: 12900, portion: 1, used: '' },
+    { name: '양파', size: '', price: 0, portion: 1, used: '' },
+  ]);
 });

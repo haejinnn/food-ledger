@@ -580,7 +580,7 @@ function gapBox(gaps) {
                     f.src === 'batch'
                       ? `<button class="link-btn tiny" data-action="eat-batch" data-id="${esc(f.id)}">한 끼 먹기</button>`
                       : f.src === 'idea'
-                        ? `<button class="link-btn tiny" data-action="add-todo" data-kind="shop" data-title="${esc(f.name)} 사기">장보기에 추가</button>`
+                        ? `<button class="link-btn tiny" data-action="gap-shop" data-val="${esc(f.name)}">장보기에 추가</button>`
                         : ''
                   }</li>`,
                 )
@@ -618,7 +618,7 @@ function mealItem(m) {
 }
 
 // ---------- 준비할 일 ----------
-// 밀프랩·재료 손질·장보기처럼 미리 해 둘 일. 날짜는 '할 날'이에요.
+// 밀프랩·재료 손질·장보기처럼 미리 해 둘 일. 날짜는 할 일을 할 날이에요.
 function dueLabel(date) {
   if (!date) return '';
   const t = T.today();
@@ -631,10 +631,33 @@ function todoItem(t, drag = false) {
   const bits = [PL.kindLabel(t.kind)];
   if (t.kind === 'prep' && Number(t.servings)) bits.push(`${Number(t.servings)}끼`);
   if (t.date) bits.push(dueLabel(t.date));
+  const pg = PL.shopProgress(t);
+  const isShop = t.kind === 'shop';
+  const ps = t.kind === 'prep' && pg.total && !t.done ? PL.prepStock(t.items) : null;
+  if (ps) bits.push(ps.need ? `재료 ${ps.need}개 사야 해요` : '재료 다 있어요');
+  else if (pg.total && isShop) bits.push(t.done ? `${pg.total}개` : `${pg.done}/${pg.total} 샀어요`);
   if (t.repeat === 'weekly') bits.push('매주');
   const late = !t.done && t.date && t.date < T.today();
   const k = S.TODO_KINDS[t.kind] || S.TODO_KINDS.etc;
-  return `<li class="todo ${t.done ? 'done' : ''}" data-id="${esc(t.id)}">
+  const lotTip = (x) => (x.have ? `냉장고: ${x.lots.map((l) => `${l.name} ${T.amountText(l.left, l.kind, l.unit)}`).join(', ')}` : '냉장고에 없어요');
+  const listed = ps && ps.need ? PL.listedNames() : null;
+  const toBuy = ps ? ps.list.filter((x) => !x.have && !listed.has(x.name)).length : 0;
+  const checks = ps
+    ? `<ul class="shop-checks prep-ings" aria-label="${esc(t.title)} 재료">${ps.list
+        .map((x) => {
+          const inList = !x.have && listed.has(x.name);
+          return `<li class="ing-st ${x.have ? 'have' : 'need'}" title="${esc(inList ? '장보기 목록에 있어요' : lotTip(x))}"><span class="dot" aria-hidden="true"></span>${esc(x.name)}${inList ? `<span class="in-list" aria-label="장보기 목록에 있음">${svg(P.cart, 12, 2)}</span>` : ''}<span class="visually-hidden">${x.have ? ' 있음' : ' 사야 함'}</span></li>`;
+        })
+        .join('')}${toBuy ? `<li><button type="button" class="prep-shop-btn plain" data-action="prep-shop" data-id="${esc(t.id)}">${svg(P.plus, 12, 2.4)}없는 재료 ${toBuy}개 장보기에 넣기</button></li>` : ''}</ul>`
+    : pg.total && !t.done && isShop
+      ? `<ul class="shop-checks" aria-label="${esc(t.title)} 살 것">${t.items
+          .map(
+            (it, i) =>
+              `<li><button type="button" class="shop-ck plain" data-action="shop-check" data-id="${esc(t.id)}" data-i="${i}" aria-pressed="${!!it.done}"><span class="box" aria-hidden="true">${it.done ? svg(P.check, 12, 3) : ''}</span><span class="nm">${esc(it.name)}</span></button></li>`,
+          )
+          .join('')}</ul>`
+      : '';
+  return `<li class="todo ${t.done ? 'done' : ''} ${checks ? 'has-items' : ''}" data-id="${esc(t.id)}">
     ${drag && !t.done ? `<span class="todo-drag" data-no-swipe title="끌어서 다른 날로 옮기기" aria-hidden="true">${svg(P.grip, 16, 2.4)}</span>` : ''}
     <span class="todo-ic" style="background:${k.bg};color:${k.fg}" aria-hidden="true">${svg(P[k.icon], 16, 1.9)}</span>
     <button class="todo-main plain" data-action="edit-todo" data-id="${esc(t.id)}">
@@ -642,7 +665,9 @@ function todoItem(t, drag = false) {
       <span class="meta ${late ? 'warn' : ''}">${esc(bits.join(' · '))}${t.memo ? ` · ${esc(t.memo)}` : ''}</span>
     </button>
     ${t.kind === 'prep' && !t.done ? `<button class="btn sm ghost" data-action="todo-batch" data-id="${esc(t.id)}">만들었어요</button>` : ''}
+    ${t.kind === 'shop' && !t.done && pg.done ? `<button class="btn sm ghost" data-action="todo-shop" data-id="${esc(t.id)}">장봤어요</button>` : ''}
     <button class="tick" data-action="${t.done ? 'todo-undone' : 'todo-done'}" data-id="${esc(t.id)}" aria-label="${esc(t.title)} ${t.done ? '다시 할 일로' : '끝내기'}" aria-pressed="${!!t.done}">${t.done ? svg(P.check, 14, 2.6) : ''}</button>
+    ${checks}
   </li>`;
 }
 
@@ -660,7 +685,7 @@ function homeTodos() {
     return `<section class="sec">${head}<p class="hint">${
       total ? '모레까지 할 일은 없어요.' : '주말 밀프랩, 재료 손질, 장보기처럼 미리 해 둘 일을 적어 두면 여기에 보여요.'
     }</p></section>`;
-  return `<section class="sec">${head}<ul class="list todos">${items.map(todoItem).join('')}</ul>${more ? `<a class="more-link" href="#orders" data-action="goto-todo">${more}개 더 보기 ›</a>` : ''}</section>`;
+  return `<section class="sec">${head}<ul class="list todos">${items.map((t) => todoItem(t)).join('')}</ul>${more ? `<a class="more-link" href="#orders" data-action="goto-todo">${more}개 더 보기 ›</a>` : ''}</section>`;
 }
 
 // 할 일 탭에서는 손잡이를 끌어 다른 묶음(날짜)으로 옮길 수 있어요. 빈 묶음은 끄는 동안에만 보여요.
@@ -705,9 +730,10 @@ function openTodo(id, preset = {}) {
   F = {
     kind: 'todo',
     isNew: !rec,
-    d: rec ? structuredClone(rec) : { title: '', kind, date: kind === 'prep' ? PL.weekendOf(T.today()) : T.today(), servings: 4, repeat: '', memo: '', done: false, ...preset },
+    d: rec ? structuredClone(rec) : { title: '', kind, date: T.today(), servings: 4, repeat: '', memo: '', done: false, items: [], ...preset },
   };
   const d = F.d;
+  d.items = Array.isArray(d.items) ? d.items : [];
   openSheet(`
   <form class="sheet-form" data-form="todo" novalidate>
     <div class="sheet-h">
@@ -724,7 +750,7 @@ function openTodo(id, preset = {}) {
       <input id="td-title" class="input" data-f="title" value="${esc(d.title || '')}" maxlength="40" placeholder="예) 닭가슴살 삶아 두기" autocomplete="off">
       <div class="chips td-ideas" id="td-ideas"></div>
     </div>
-    <div class="field"><label for="td-date">할 날</label>
+    <div class="field"><label for="td-date">날짜</label>
       <div class="seg cols4" id="td-dates">
         <button type="button" class="chip" data-action="todo-date" data-val="today">오늘</button>
         <button type="button" class="chip" data-action="todo-date" data-val="tomorrow">내일</button>
@@ -740,6 +766,13 @@ function openTodo(id, preset = {}) {
         <button type="button" class="icon-btn" data-action="td-serv" data-n="1" aria-label="한 끼 늘리기">+</button>
       </div>
       <p class="hint">만든 뒤 '만들었어요'를 누르면 대량 조리 기록으로 이어져요.</p>
+    </div>
+    <div class="field" id="td-items-f"><label for="td-item" id="td-items-lbl">살 것</label>
+      <div class="add-row"><input id="td-item" class="input" placeholder="예) 우유, 계란, 두부" maxlength="300" autocomplete="off" enterkeyhint="enter"><button type="button" class="btn" data-action="td-item-add">넣기</button></div>
+      <p class="hint" id="td-items-hint"></p>
+      <div class="chips td-ideas" id="td-low"></div>
+      <ul class="shop-edit" id="td-items"></ul>
+      <p class="hint" id="td-stock" role="status"></p>
     </div>
     <label class="switch"><span>매주 반복<small>끝내면 다음 주 같은 요일에 다시 넣어요</small></span><input type="checkbox" data-f="repeat" ${d.repeat === 'weekly' ? 'checked' : ''}></label>
     <div class="field"><label for="td-memo">메모</label>
@@ -762,22 +795,77 @@ function refreshTodo() {
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
   $('#td-kind-hint', sheet).textContent = (S.TODO_KINDS[d.kind] || {}).hint || '';
   $('#td-serv-f', sheet).hidden = d.kind !== 'prep';
+  const listKind = d.kind === 'shop' || d.kind === 'prep';
+  $('#td-items-f', sheet).hidden = !listKind;
+  $('#td-items-lbl', sheet).textContent = d.kind === 'prep' ? '재료' : '살 것';
+  $('#td-item', sheet).placeholder = d.kind === 'prep' ? '예) 닭가슴살, 브로콜리, 현미밥' : '예) 우유, 계란, 두부';
+  $('#td-items-hint', sheet).textContent =
+    d.kind === 'prep'
+      ? '쉼표(,)나 줄바꿈으로 여러 개를 한 번에 넣어요. 냉장고에 있는 재료인지 바로 알려 줘요.'
+      : '쉼표(,)나 줄바꿈으로 나누면 여러 개를 한 번에 넣어요. 목록에서 바로 체크할 수 있어요.';
+  $('#td-title', sheet).placeholder = d.kind === 'shop' ? '예) 주말 장보기 (비우면 장보기)' : '예) 닭가슴살 삶아 두기';
+  renderShopEdit();
   $$('#td-dates [data-val]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(todoDate(b.dataset.val) === (d.date || ''))));
   const di = $('#td-date', sheet);
   if (di.value !== (d.date || '')) di.value = d.date || '';
   if (F.ideasKind === d.kind) return; // 추천은 종류가 바뀔 때만 다시 그려요
   F.ideasKind = d.kind;
-  const ideas = PL.todoIdeas(d.kind).slice(0, 4);
+  // 밀프랩은 추천 칩 없이 직접 적어요
+  const ideas = d.kind === 'prep' ? [] : PL.todoIdeas(d.kind).slice(0, 4);
   $('#td-ideas', sheet).innerHTML = ideas
     .map((x, i) => `<button type="button" class="pill sm" data-action="todo-idea" data-i="${i}" title="${esc(x.why || '')}">${esc(x.title)}</button>`)
     .join('');
   F.ideas = ideas;
 }
 
+/** 입력 화면의 살 것 목록과 '거의 다 쓴 재료' 추천 */
+function renderShopEdit() {
+  const d = F.d;
+  if (d.kind !== 'shop' && d.kind !== 'prep') return;
+  const lots = T.pantry();
+  const prep = d.kind === 'prep';
+  const ps = prep ? PL.prepStock(d.items, lots).list : [];
+  const del = (it, i) => `<button type="button" class="icon-btn plain sm" data-action="td-item-del" data-i="${i}" aria-label="${esc(it.name)} 빼기">${svg(P.close, 14)}</button>`;
+  $('#td-items', sheet).innerHTML = d.items
+    .map((it, i) => {
+      if (!prep) return `<li class="${it.done ? 'on' : ''}"><span class="nm">${it.done ? `${svg(P.check, 12, 3)} ` : ''}${esc(it.name)}</span>${del(it, i)}</li>`;
+      const x = ps[i];
+      const left = x.have ? x.lots.map((l) => T.amountText(l.left, l.kind, l.unit)).join(' + ') : '';
+      return `<li class="ing-st ${x.have ? 'have' : 'need'}"><span class="nm"><span class="dot" aria-hidden="true"></span>${esc(it.name)}</span><span class="st">${x.have ? `있어요 · ${esc(left)}` : '사야 해요'}</span>${del(it, i)}</li>`;
+    })
+    .join('');
+  const sum = $('#td-stock', sheet);
+  if (sum) {
+    const need = ps.filter((x) => !x.have).length;
+    sum.textContent = prep && ps.length ? (need ? `냉장고에 ${ps.length - need}개 있고, ${need}개는 사야 해요` : '재료가 냉장고에 다 있어요') : '';
+  }
+  const have = new Set(d.items.map((it) => it.name));
+  const sugg = (prep ? PL.pantryNames(lots) : PL.lowItems(lots)).filter((n) => !have.has(n));
+  $('#td-low', sheet).innerHTML = sugg.length
+    ? `<span class="muted small">${prep ? '냉장고에 있는 재료' : '거의 다 쓴 재료'}</span>${sugg.map((n) => `<button type="button" class="pill sm" data-action="td-item-low" data-val="${esc(n)}">+ ${esc(n)}</button>`).join('')}`
+    : '';
+}
+function addTodoItems(text) {
+  const inp = $('#td-item', sheet);
+  const names = PL.splitItems(text ?? inp.value);
+  if (!names.length) return inp.focus();
+  F.d.items = PL.addItems(F.d.items, names);
+  inp.value = '';
+  renderShopEdit();
+  inp.focus();
+}
+
 function saveTodo() {
   const d = F.d;
+  // 넣기를 누르지 않고 적어만 둔 것도 함께 넣어요
+  const pending = $('#td-item', sheet);
+  const listKind = d.kind === 'shop' || d.kind === 'prep';
+  if (listKind && pending && pending.value.trim()) d.items = PL.addItems(d.items, PL.splitItems(pending.value));
+  if (!listKind) d.items = [];
   d.title = (d.title || '').trim();
+  if (!d.title && d.kind === 'shop' && d.items.length) d.title = '장보기';
   if (!d.title) return toast('할 일을 적어 주세요');
+  if (!d.items.length) delete d.items;
   d.memo = (d.memo || '').trim();
   d.servings = d.kind === 'prep' ? Math.max(1, num(d.servings) || 1) : '';
   d.repeat = d.repeat === 'weekly' ? 'weekly' : '';
@@ -803,7 +891,7 @@ function completeTodo(id, extra = {}, quiet = false) {
   // 다음 주 할 일을 기억해 두면, 나중에 '다시 할 일로' 되돌릴 때 함께 지울 수 있어요
   S.upsert('todos', { ...t, done: true, doneAt: Date.now(), ...(created ? { nextId: created.id } : {}), ...extra });
   if (quiet) return;
-  undoToast(created ? `끝냈어요 · 다음 할 날 ${T.shortDay(created.date)}` : '끝냈어요', () => {
+  undoToast(created ? `끝냈어요 · 다음 날짜 ${T.shortDay(created.date)}` : '끝냈어요', () => {
     S.upsert('todos', before);
     if (created) S.remove('todos', created.id);
     toast('되돌렸어요');
@@ -2608,15 +2696,16 @@ function saveWorkout() {
 // ---------- 구매 기록 폼 ----------
 const STORE_PRESETS = ['쿠팡', '컬리', '네이버', '마트', '시장', '편의점'];
 
-function openPurchase(id) {
+function openPurchase(id, preset = {}, fromTodo = null) {
   const rec = id ? S.getPurchase(id) : null;
   if (id && !rec) return toast('기록을 찾을 수 없어요');
   const t = T.today();
-  const defDate = state.month === t.slice(0, 7) ? t : `${state.month}-01`;
+  const defDate = fromTodo || state.month === t.slice(0, 7) ? t : `${state.month}-01`;
   F = {
     kind: 'purchase',
     isNew: !rec,
-    d: rec ? structuredClone(rec) : { date: defDate, category: 'grocery', store: '', title: '', items: [], amount: 0, memo: '' },
+    fromTodo,
+    d: rec ? structuredClone(rec) : { date: defDate, category: 'grocery', store: '', title: '', items: [], amount: 0, memo: '', ...preset },
   };
   F.d.items = Array.isArray(F.d.items) ? F.d.items : [];
   F.amountTouched = !!rec && F.d.items.length > 0 && Number(rec.amount) !== T.sum(F.d.items, (i) => i.price);
@@ -2756,9 +2845,11 @@ function savePurchase() {
   d.title = (d.title || '').trim();
   state.month = d.date.slice(0, 7);
   const isNew = F.isNew;
+  const fromTodo = F.fromTodo;
   closeSheet();
-  S.upsert('purchases', d);
-  toast(isNew ? '기록했어요' : '수정했어요');
+  const saved = S.upsert('purchases', d);
+  if (fromTodo) completeTodo(fromTodo, { purchaseId: saved.id }, true);
+  toast(isNew ? `기록했어요${fromTodo ? ' · 할 일도 끝냈어요' : ''}` : '수정했어요');
 }
 
 // ---------- 사용자 바꾸기 ----------
@@ -2787,6 +2878,10 @@ function openProfiles() {
 }
 
 sheet.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'td-item' && !e.isComposing) {
+    e.preventDefault();
+    return addTodoItems();
+  }
   if (e.key === 'Enter' && e.target.id === 'pf-new' && !e.isComposing) {
     e.preventDefault();
     $('[data-action="add-profile"]', sheet).click();
@@ -3025,6 +3120,15 @@ document.addEventListener('paste', (e) => {
   e.preventDefault();
   if (!sheet.open) openPurchase();
   queueScan(files);
+});
+
+// 메모 앱에서 줄마다 적은 목록을 붙여 넣으면 줄마다 하나씩 넣어요 (한 줄 입력칸은 줄바꿈을 지워 버려서)
+sheet.addEventListener('paste', (e) => {
+  if (e.target.id !== 'td-item' || !F || F.kind !== 'todo') return;
+  const text = e.clipboardData && e.clipboardData.getData('text');
+  if (!text || !/\n/.test(text)) return;
+  e.preventDefault();
+  addTodoItems(`${e.target.value}\n${text}`);
 });
 
 sheet.addEventListener('change', async (e) => {
@@ -3419,11 +3523,68 @@ document.addEventListener('click', async (e) => {
       // 밀프랩을 끝냈으면 대량 조리 기록으로 이어 가요. 저장하면 할 일도 끝낸 것으로 표시해요.
       const t = S.getTodo(btn.dataset.id);
       if (!t) return;
-      return openBatch(null, { menu: prepMenu(t.title), servings: Number(t.servings) || 4, memo: t.memo || '' }, t.id);
+      // 밀프랩에 적은 재료로 대량 조리 재료를 채워요 (냉장고에 있는 건 가격·용량까지)
+      const ings = Array.isArray(t.items) && t.items.length ? PL.prepIngredients(t.items) : [];
+      return openBatch(null, { menu: prepMenu(t.title), servings: Number(t.servings) || 4, memo: t.memo || '', ...(ings.length ? { ingredients: ings } : {}) }, t.id);
     }
     case 'todo-date':
       F.d.date = todoDate(btn.dataset.val);
       return refreshTodo();
+    case 'gap-shop': {
+      const r = PL.addToShop(btn.dataset.val, T.today());
+      if (r.dup) return toast(`${btn.dataset.val}은(는) 이미 장보기 목록에 있어요`);
+      S.upsert('todos', r.todo);
+      return toast(r.created ? `장보기 할 일을 만들고 ${btn.dataset.val}을(를) 넣었어요` : `'${r.todo.title}'에 ${btn.dataset.val}을(를) 넣었어요`);
+    }
+    case 'prep-shop': {
+      // A 방식: 없는 재료를 장보기 목록에 한 번 복사해요
+      const t = S.getTodo(btn.dataset.id);
+      if (!t) return;
+      const r = PL.prepToShop(t, T.today());
+      if (!r.todo) return toast('없는 재료가 이미 장보기 목록에 있어요');
+      const prev = r.created ? null : structuredClone(S.getTodo(r.todo.id));
+      const saved = S.upsert('todos', r.todo);
+      const where = r.created ? `${T.shortDay(saved.date)} 장보기를 만들어 ` : `'${saved.title}'에 `;
+      return undoToast(`${where}${r.added.join('·')}을(를) 넣었어요`, () => {
+        if (prev) S.upsert('todos', prev);
+        else S.remove('todos', saved.id);
+        toast('되돌렸어요');
+      });
+    }
+    case 'td-item-add':
+      return addTodoItems();
+    case 'td-item-low':
+      F.d.items = PL.addItems(F.d.items, [btn.dataset.val]);
+      return renderShopEdit();
+    case 'td-item-del':
+      F.d.items = F.d.items.filter((_, i) => i !== Number(btn.dataset.i));
+      return renderShopEdit();
+    case 'shop-check': {
+      const t = S.getTodo(btn.dataset.id);
+      if (!t || t.done) return;
+      const before = structuredClone(t);
+      const next = PL.toggleItem(t, Number(btn.dataset.i));
+      const pg = PL.shopProgress(next);
+      S.upsert('todos', next);
+      // 다 체크하면 할 일도 끝내요. 되돌리면 마지막 체크 전으로 돌아가요
+      if (pg.total && pg.done === pg.total) {
+        completeTodo(t.id, {}, true);
+        const nx = S.getTodo(t.id)?.nextId;
+        return undoToast('다 샀어요 · 할 일을 끝냈어요', () => {
+          if (nx) S.remove('todos', nx);
+          S.upsert('todos', before);
+          toast('되돌렸어요');
+        });
+      }
+      return;
+    }
+    case 'todo-shop': {
+      // 장 본 것을 지출 기록으로 이어 가요. 체크한 것만 품목으로 채우고, 저장하면 할 일도 끝내요.
+      const t = S.getTodo(btn.dataset.id);
+      if (!t) return;
+      const got = (t.items || []).filter((it) => it.done);
+      return openPurchase(null, { title: t.title, items: got.map((it) => ({ name: it.name, size: '', price: 0 })) }, t.id);
+    }
     case 'todo-idea': {
       const x = F.ideas && F.ideas[Number(btn.dataset.i)];
       if (!x) return;
