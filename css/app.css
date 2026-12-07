@@ -808,3 +808,6 @@ li.todo.drag-src { opacity: .35; }
 #td-low .pill + .muted.small { flex-basis: 100%; margin-top: 2px; }
 
 .shop-edit li .st.dup { font-size: var(--t-xs); color: var(--warn); white-space: nowrap; margin-left: auto; padding-left: 8px; }
+
+/* 입력 창 자체에 둔 초점은 테두리를 그리지 않아요 (닫기 X의 동그라미 테두리 대신) */
+.sheet:focus, .sheet:focus-visible { outline: none; }

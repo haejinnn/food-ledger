@@ -1977,7 +1977,12 @@ function rescueToast() {
 function openSheet(html) {
   rescueToast();
   sheet.innerHTML = html;
-  if (!sheet.open) sheet.showModal();
+  if (!sheet.open) {
+    sheet.showModal();
+    // 창을 열면 브라우저가 첫 버튼(왼쪽 위 닫기 X)에 초점을 줘서, 아이폰에서는 X 둘레에 초점 테두리(동그라미)가 보여요.
+    // 창 자체에 초점을 둬요 (화면 읽기 프로그램도 창 제목부터 읽어요). 키보드로 Tab을 누르면 X부터 갈 수 있어요.
+    sheet.focus({ preventScroll: true });
+  }
   sheet.scrollTop = 0;
 }
 function closeSheet() {
