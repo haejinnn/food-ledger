@@ -735,37 +735,38 @@ function openTodo(id, preset = {}) {
   const d = F.d;
   d.items = Array.isArray(d.items) ? d.items : [];
   openSheet(`
-  <form class="sheet-form" data-form="todo" novalidate>
+  <form class="sheet-form todo-form" data-form="todo" novalidate>
     <div class="sheet-h">
       <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
       <h2>${F.isNew ? '할 일 추가' : '할 일 고치기'}</h2>
     </div>
-    <fieldset><legend>종류</legend>
+    <fieldset><legend class="visually-hidden">종류</legend>
       <div class="seg cols4">${Object.entries(S.TODO_KINDS)
         .map(([k, v]) => `<button type="button" class="chip kind-chip" data-group="kind" data-val="${k}" style="--kfg:${v.fg}">${svg(P[v.icon], 15, 2)}${v.label}</button>`)
         .join('')}</div>
-      <p class="hint" id="td-kind-hint"></p>
+      <p class="hint" id="td-kind-hint" hidden></p>
     </fieldset>
-    <div class="field"><label for="td-title">할 일</label>
+    <div class="field"><label for="td-title" class="visually-hidden">할 일</label>
       <input id="td-title" class="input" data-f="title" value="${esc(d.title || '')}" maxlength="40" placeholder="예) 닭가슴살 삶아 두기" autocomplete="off">
       <div class="chips td-ideas" id="td-ideas"></div>
     </div>
     <div class="field"><label for="td-date">날짜</label>
-      <div class="seg cols4" id="td-dates">
-        <button type="button" class="chip" data-action="todo-date" data-val="today">오늘</button>
-        <button type="button" class="chip" data-action="todo-date" data-val="tomorrow">내일</button>
-        <button type="button" class="chip" data-action="todo-date" data-val="weekend">이번 주말</button>
-        <button type="button" class="chip" data-action="todo-date" data-val="none">날짜 없음</button>
+      <div class="td-date-row">
+        <div class="seg cols4" id="td-dates">
+          <button type="button" class="chip" data-action="todo-date" data-val="today">오늘</button>
+          <button type="button" class="chip" data-action="todo-date" data-val="tomorrow">내일</button>
+          <button type="button" class="chip" data-action="todo-date" data-val="weekend" aria-label="이번 주말">주말</button>
+          <button type="button" class="chip" data-action="todo-date" data-val="none" aria-label="날짜 없음">없음</button>
+        </div>
+        <input id="td-date" type="date" class="input" data-f="date" value="${esc(d.date || '')}" aria-label="날짜 직접 고르기">
       </div>
-      <input id="td-date" type="date" class="input" data-f="date" value="${esc(d.date || '')}">
     </div>
-    <div class="field" id="td-serv-f"><label for="td-serv">몇 끼 분량</label>
+    <div class="td-line" id="td-serv-f"><label for="td-serv">몇 끼 분량</label>
       <div class="serv-row">
         <button type="button" class="icon-btn" data-action="td-serv" data-n="-1" aria-label="한 끼 줄이기">−</button>
         <input id="td-serv" class="input num" data-f="servings" inputmode="numeric" value="${Number(d.servings) || ''}">
         <button type="button" class="icon-btn" data-action="td-serv" data-n="1" aria-label="한 끼 늘리기">+</button>
       </div>
-      <p class="hint">만든 뒤 '만들었어요'를 누르면 대량 조리 기록으로 이어져요.</p>
     </div>
     <div class="field" id="td-items-f"><label for="td-item" id="td-items-lbl">살 것</label>
       <div class="add-row"><input id="td-item" class="input" placeholder="예) 우유, 계란, 두부" maxlength="300" autocomplete="off" enterkeyhint="enter"><button type="button" class="btn" data-action="td-item-add">넣기</button></div>
@@ -774,9 +775,9 @@ function openTodo(id, preset = {}) {
       <ul class="shop-edit" id="td-items"></ul>
       <p class="hint" id="td-stock" role="status"></p>
     </div>
-    <label class="switch"><span>매주 반복<small>끝내면 다음 주 같은 요일에 다시 넣어요</small></span><input type="checkbox" data-f="repeat" ${d.repeat === 'weekly' ? 'checked' : ''}></label>
-    <div class="field"><label for="td-memo">메모</label>
-      <textarea id="td-memo" class="input" data-f="memo" rows="2" maxlength="200" placeholder="재료, 순서…">${esc(d.memo || '')}</textarea>
+    <label class="td-line td-repeat"><span>매주 반복 <small>끝내면 다음 주에 다시</small></span><input type="checkbox" data-f="repeat" ${d.repeat === 'weekly' ? 'checked' : ''}></label>
+    <div class="field"><label for="td-memo" class="visually-hidden">메모</label>
+      <textarea id="td-memo" class="input" data-f="memo" rows="1" maxlength="200" placeholder="메모 (순서, 양념…)">${esc(d.memo || '')}</textarea>
     </div>
     <button type="submit" class="btn block">저장하기</button>
     ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 할 일 삭제</button>`}
@@ -798,12 +799,10 @@ function refreshTodo() {
   const listKind = d.kind === 'shop' || d.kind === 'prep';
   $('#td-items-f', sheet).hidden = !listKind;
   $('#td-items-lbl', sheet).textContent = d.kind === 'prep' ? '재료' : '살 것';
-  $('#td-item', sheet).placeholder = d.kind === 'prep' ? '예) 닭가슴살, 브로콜리, 현미밥' : '예) 우유, 계란, 두부';
-  $('#td-items-hint', sheet).textContent =
-    d.kind === 'prep'
-      ? '쉼표(,)나 줄바꿈으로 여러 개를 한 번에 넣어요. 냉장고에 있는 재료인지 바로 알려 줘요.'
-      : '쉼표(,)나 줄바꿈으로 나누면 여러 개를 한 번에 넣어요. 목록에서 바로 체크할 수 있어요.';
-  $('#td-title', sheet).placeholder = d.kind === 'shop' ? '예) 주말 장보기 (비우면 장보기)' : '예) 닭가슴살 삶아 두기';
+  // 쉼표·줄바꿈으로 여러 개를 한 번에 넣을 수 있다는 건 입력칸 안에서 알려 줘요
+  $('#td-item', sheet).placeholder = d.kind === 'prep' ? '닭가슴살, 브로콜리 (쉼표로 여러 개)' : '우유, 계란, 두부 (쉼표로 여러 개)';
+  $('#td-items-hint', sheet).textContent = '';
+  $('#td-title', sheet).placeholder = d.kind === 'shop' ? '할 일 (비우면 장보기)' : d.kind === 'prep' ? '할 일 (예: 닭가슴살 삶아 두기)' : '할 일';
   renderShopEdit();
   $$('#td-dates [data-val]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(todoDate(b.dataset.val) === (d.date || ''))));
   const di = $('#td-date', sheet);

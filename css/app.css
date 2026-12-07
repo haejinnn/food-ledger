@@ -773,3 +773,29 @@ li.todo.drag-src { opacity: .35; }
 /* 밀프랩 → 장보기 (A 방식) */
 .prep-ings .in-list { display: inline-flex; margin-left: 2px; opacity: .8; }
 .prep-shop-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border: 1px dashed var(--warn); border-radius: var(--r-pill); background: none; color: var(--warn); font: inherit; font-size: var(--t-sm); font-weight: 600; cursor: pointer; }
+
+/* 할 일 추가: 한 화면에 들어오게 작게 */
+.todo-form { gap: 12px; }
+.todo-form .sheet-h { padding-bottom: 4px; }
+.todo-form legend, .todo-form .field > label { font-size: var(--t-xs); margin-bottom: 6px; color: var(--muted); }
+.todo-form .input { height: 40px; border-radius: var(--r-sm); }
+.todo-form textarea.input { height: auto; min-height: 40px; padding: 9px 14px; resize: vertical; }
+.todo-form .seg { padding: 2px; border-radius: var(--r-sm); }
+.todo-form .seg .chip { min-height: 34px; font-size: var(--t-xs); border-radius: 6px; }
+.todo-form .btn { min-height: 40px; border-radius: var(--r-sm); padding: 0 14px; }
+.todo-form .btn.block { min-height: 46px; border-radius: var(--r-md); }
+.todo-form .btn.danger { min-height: 40px; }
+.todo-form .hint:empty { display: none; }
+.todo-form .td-ideas .pill { min-height: 28px; }
+.td-date-row { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 6px; align-items: center; }
+.td-date-row .input { padding: 0 8px; font-size: var(--t-sm); }
+.td-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; font-size: var(--t-sm); font-weight: 700; }
+.td-line small { font-weight: 400; color: var(--muted); font-size: var(--t-xs); margin-left: 4px; }
+.td-line[hidden] { display: none; }
+.td-repeat { cursor: pointer; }
+.td-repeat input { width: 20px; height: 20px; accent-color: var(--accent); }
+.todo-form .serv-row { grid-template-columns: 36px 52px 36px; gap: 6px; }
+.todo-form .serv-row .icon-btn { width: 36px; height: 36px; font-size: var(--t-lg); border-radius: var(--r-sm); }
+.todo-form .serv-row .input { height: 36px; padding: 0; }
+.todo-form .shop-edit li { min-height: 38px; font-size: var(--t-sm); }
+.td-line > label { font-size: var(--t-xs); color: var(--muted); }
