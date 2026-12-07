@@ -215,3 +215,32 @@ test('끼니 영양을 음식·재료별로 나눠 보여 줘요', () => {
     ['extra', '올리브유', '10g', 92],
   ]);
 });
+
+test('메뉴 이름으로 음식 고르기: 통째로 들어 있을 때만, 양·세트·줄임말·브랜드', () => {
+  freshUser();
+  const pick = (m) => N.autoDishes(m).map((x) => (x.amt === 1 ? x.name : `${x.name}×${x.amt}`)).join('+');
+  assert.equal(pick('짜장면'), '짜장면');
+  assert.equal(pick('짜장면 곱빼기'), '짜장면×1.5');
+  assert.equal(pick('참치김밥 2줄'), '참치김밥×2');
+  assert.equal(pick('김치찌개 백반'), '김치찌개+공기밥');
+  assert.equal(pick('제육덮밥 정식'), '제육덮밥'); // 밥이 이미 들어간 음식이면 공기밥은 빼요
+  assert.equal(pick('순대국밥'), '국밥'); // 긴 이름을 먼저 (순대는 따로 안 더해요)
+  assert.equal(pick('김밥 라면'), '김밥+라면');
+  assert.equal(pick('스타벅스 아이스 아메리카노'), '아메리카노');
+  assert.equal(pick('아아'), '아메리카노');
+  assert.equal(pick('교촌 허니콤보'), '후라이드치킨');
+  assert.equal(pick('BBQ 황금올리브 양념'), '양념치킨');
+  assert.equal(pick('맥도날드 빅맥 세트'), '햄버거세트');
+  assert.equal(pick('치킨 1마리'), '후라이드치킨×2'); // 치킨 1인분은 반 마리
+  assert.equal(pick('닭가슴살 덮밥'), ''); // 확실하지 않으면 고르지 않아요
+  assert.equal(pick('짜'), '');
+  assert.equal(pick(''), '');
+});
+
+test('메뉴의 양 읽기', () => {
+  assert.equal(N.menuQuantity('라면 반 그릇'), 0.5);
+  assert.equal(N.menuQuantity('아메리카노 2잔'), 2);
+  assert.equal(N.menuQuantity('마라탕 2단계'), 1); // 단계는 양이 아니에요
+  assert.equal(N.menuQuantity('반미'), 1);
+  assert.equal(N.menuQuantity('김밥 30줄'), 10); // 너무 많으면 10까지
+});

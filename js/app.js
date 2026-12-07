@@ -1693,9 +1693,10 @@ function openMeal(id) {
     </div>
 
     <details class="fold" id="nutr-fold" ${!F.isNew || (d.dishes || []).length ? 'open' : ''}>
-      <summary><h3>영양</h3><span class="nutr-sum num fold-sum" id="nutr-sum"></span></summary>
+      <summary><h3>영양</h3><em class="ftag auto" id="nutr-auto-tag" hidden>자동</em><span class="nutr-sum num fold-sum" id="nutr-sum"></span></summary>
     <section class="nutr-box" id="nutr-box">
       <p class="hint" id="nutr-src"></p>
+      <p class="auto-note" id="nutr-auto" hidden>메뉴 이름으로 자동 추가했어요 <button type="button" class="link-btn tiny" data-action="auto-off">자동 추가 빼기</button></p>
       <ul class="nutr-break" id="nutr-break" aria-label="음식·재료별 영양"></ul>
       <div id="nutr-unknown"></div>
       <div id="food-new"></div>
@@ -1823,6 +1824,7 @@ function refreshMeal() {
   else if (home && hasIng) d.cost = ingCost(d.ingredients);
   $('#home-total', sheet).textContent = won(d.cost);
   $('#home-total-sum', sheet).textContent = won(d.cost);
+  if ((d.dishes || []).some((x) => x.auto) && !autoAllowed()) d.dishes = d.dishes.filter((x) => !x.auto);
   $$('[data-f="cost"]', sheet).forEach((i) => {
     if (i !== document.activeElement) i.value = fmt(d.cost);
   });
@@ -1892,6 +1894,27 @@ function renderFoodNew() {
   $('[data-fn="kcal"]', box).focus();
 }
 
+// ---- 메뉴 이름으로 영양 자동 등록 ----
+// 새 기록에서만, 재료로 계산되는 끼니(집밥 재료·대량 조리)와 직접 적은 영양·불러온 자주 먹는 메뉴는 건드리지 않아요.
+// 자동으로 더한 음식에는 auto 표시를 해 두고, 메뉴를 고치면 그것만 바꿔요. 양을 바꾸면 내가 고른 것으로 바뀌어요.
+function autoAllowed() {
+  const d = F.d;
+  if (!F.isNew || F.autoOff || F.tplUsed || d.batchId) return false;
+  if (d.nutrManual && Number(d.nutrManual.kcal)) return false;
+  if (d.type === 'home' && (d.ingredients || []).some((it) => (it.name || '').trim())) return false;
+  return true;
+}
+function applyAutoDishes() {
+  if (!F || F.kind !== 'meal') return;
+  const d = F.d;
+  const before = JSON.stringify(d.dishes || []);
+  d.dishes = (d.dishes || []).filter((x) => !x.auto);
+  if (autoAllowed()) {
+    for (const x of N.autoDishes(d.menu)) if (!d.dishes.some((y) => y.name === x.name)) d.dishes.push({ ...x, auto: true });
+  }
+  if (JSON.stringify(d.dishes) !== before) renderNutr();
+}
+
 // 음식·재료가 각각 얼마나인지: 칼로리 비중 막대와 탄·단·지
 const BREAK_TAG = { batch: '만들어 둔 음식', ing: '재료', dish: '음식', extra: '더한 재료' };
 function renderBreakdown(d, r) {
@@ -1926,6 +1949,11 @@ function renderNutr() {
       : '메뉴에 맞는 음식을 고르면 1인분 기준으로 계산해요.';
   $('#nutr-unknown', sheet).innerHTML = r.src === 'manual' ? '' : unknownHtml(r.unknown);
   renderBreakdown(d, r);
+  const hasAuto = (d.dishes || []).some((x) => x.auto);
+  const an = $('#nutr-auto', sheet);
+  if (an) an.hidden = !hasAuto;
+  const at = $('#nutr-auto-tag', sheet);
+  if (at) at.hidden = !hasAuto;
   $('#dish-list', sheet).innerHTML = d.dishes
     .map((x, i) => {
       if (x.ing) {
@@ -1940,7 +1968,8 @@ function renderNutr() {
       const dish = N.getDish(x.name);
       if (!dish) return '';
       const amt = Number(x.amt) || 1;
-      return `<div class="dish-row" data-i="${i}"><span class="nm">${esc(dish.name)}<small>${fmt(dish.kcal * amt)}kcal</small></span>
+      const autoTag = x.auto ? '<em class="ftag auto">자동</em>' : '';
+      return `<div class="dish-row" data-i="${i}"><span class="nm">${esc(dish.name)}${autoTag}<small>${fmt(dish.kcal * amt)}kcal</small></span>
         <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="-0.5" aria-label="양 줄이기">−</button>
         <span class="amt num">${amt}<small>${esc(dish.unit)}</small></span>
         <button type="button" class="icon-btn sm" data-action="dish-amt" data-n="0.5" aria-label="양 늘리기">+</button>
@@ -1993,7 +2022,7 @@ async function saveMeal() {
     d.ingredients = [];
   }
   const prevBatch = form.prevBatch;
-  d.dishes = (d.dishes || []).filter((x) => (x.ing ? N.findFood(x.name) : N.getDish(x.name)));
+  d.dishes = (d.dishes || []).filter((x) => (x.ing ? N.findFood(x.name) : N.getDish(x.name))).map(({ auto, ...x }) => x);
   if (!d.nutrManual || !Number(d.nutrManual.kcal)) delete d.nutrManual;
   const nr = N.mealNutr(d);
   if (nr.n) {
@@ -2598,6 +2627,10 @@ sheet.addEventListener('input', (e) => {
     F.d.kcalManual = el.value.trim() !== '';
     F.d.kcal = num(el.value);
   } else F.d[f] = el.value;
+  if (f === 'menu' && F.kind === 'meal') {
+    clearTimeout(F.autoTimer);
+    F.autoTimer = setTimeout(() => applyAutoDishes(), 500);
+  }
   refreshForm();
 });
 
@@ -2738,6 +2771,10 @@ document.addEventListener('paste', (e) => {
 
 sheet.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.f === 'menu' && F && F.kind === 'meal') {
+    clearTimeout(F.autoTimer);
+    return applyAutoDishes();
+  }
   if (el.dataset.ing === 'size' && F) {
     // 산 용량을 다 적으면 줄을 다시 그려 단위(g·개)와 재료비를 맞춰요
     renderIngList();
@@ -2771,7 +2808,9 @@ document.addEventListener('click', async (e) => {
   const groupBtn = e.target.closest('[data-group]');
   if (groupBtn && F && sheet.contains(groupBtn)) {
     F.d[groupBtn.dataset.group] = groupBtn.dataset.val;
-    return refreshForm();
+    refreshForm();
+    if (F.kind === 'meal' && groupBtn.dataset.group === 'type') applyAutoDishes();
+    return;
   }
   const btn = e.target.closest('[data-action]');
   if (!btn || btn.disabled) return;
@@ -2807,6 +2846,10 @@ document.addEventListener('click', async (e) => {
       F.d.min = Math.max(0, (a === 'wk-min' ? num(F.d.min) : 0) + n);
       $('#w-min', sheet).value = F.d.min || '';
       return refreshWorkout();
+    case 'auto-off':
+      F.autoOff = true;
+      F.d.dishes = (F.d.dishes || []).filter((x) => !x.auto);
+      return renderNutr();
     case 'dish-add': {
       const name = btn.dataset.name;
       if (!F.d.dishes.some((x) => x.name === name)) {
@@ -2825,11 +2868,14 @@ document.addEventListener('click', async (e) => {
       const x = F.d.dishes[i];
       if (x.ing) F.d.dishes[i] = N.stepExtra(x, n > 0 ? 1 : -1);
       else x.amt = Math.max(0.5, Math.min(10, (Number(x.amt) || 1) + n));
+      delete F.d.dishes[i].auto;
       return renderNutr();
     }
-    case 'dish-del':
-      F.d.dishes.splice(Number(btn.closest('.dish-row').dataset.i), 1);
+    case 'dish-del': {
+      const [gone] = F.d.dishes.splice(Number(btn.closest('.dish-row').dataset.i), 1);
+      if (gone && gone.auto) F.autoOff = true;
       return renderNutr();
+    }
     case 'food-new': {
       const sz = T.parseSize(btn.dataset.size);
       const old = S.foods().find((x) => x.name === btn.dataset.name);
@@ -3150,7 +3196,9 @@ document.addEventListener('click', async (e) => {
         return hit ? { ...g, price: hit.price, size: hit.size } : { ...g };
       });
       if (F.d.type !== 'home') F.d.cost = Number(t.cost) || 0;
-      F.d.dishes = (t.dishes || []).map((x) => ({ ...x }));
+      F.d.dishes = (t.dishes || []).map(({ auto, ...x }) => ({ ...x }));
+      F.tplUsed = true;
+      clearTimeout(F.autoTimer);
       $('#f-menu', sheet).value = t.menu;
       renderIngList();
       refreshForm();

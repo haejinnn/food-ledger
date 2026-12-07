@@ -625,3 +625,10 @@ details.fold > .fold-body { display: flex; flex-direction: column; gap: 14px; pa
 /* 할 일 종류: 네 칸에 한 줄로 들어가게 */
 .seg .kind-chip { font-size: var(--t-xs); gap: 3px; white-space: nowrap; padding: 0 2px; }
 .seg .kind-chip svg { width: 14px; height: 14px; flex: none; }
+
+/* 메뉴 이름으로 자동 추가한 음식 */
+.ftag.auto { background: #E2EAF6; color: #2B5FA8; }
+.auto-note { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--t-sm); color: #2B5FA8; background: #EEF3FA; border-radius: var(--r-sm); padding: 6px 10px; }
+.auto-note[hidden] { display: none; }
+.auto-note .link-btn.tiny { min-height: 28px; color: #2B5FA8; text-decoration: underline; }
+details.fold > summary .ftag.auto { margin-right: 2px; }

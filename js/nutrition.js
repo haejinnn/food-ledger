@@ -155,6 +155,74 @@ export function stepExtra(x, dir) {
   return { ...x, g: Math.max(5, Math.min(2000, g + dir * step)) };
 }
 
+// ---- 메뉴 이름으로 음식 자동 고르기 ----
+// 메뉴 이름에 음식 이름이 통째로 들어 있을 때만 골라요. 애매하면 고르지 않고 추천 칩만 보여 줘요.
+// 줄임말·브랜드는 아래 짝으로 바꿔 읽어요.
+const MENU_RULES = [
+  [/(^|\s)(아아|뜨아)(\s|$)/, () => '아메리카노'],
+  [/아바라/, () => '바닐라라떼'],
+  [/(교촌|bbq|bhc|굽네|네네|처갓집|페리카나|노랑통닭|푸라닭|자담|60계|통닭)/i, (t) => (/양념|레드|매운/.test(t) ? '양념치킨' : '후라이드치킨')],
+  [/(맥도날드|버거킹|롯데리아|맘스터치|노브랜드버거|빅맥|와퍼|쉑쉑)/, (t) => (/세트/.test(t) ? '햄버거세트' : '햄버거')],
+];
+
+/** 메뉴 이름에 적힌 양: 곱빼기 1.5, '2줄·2개·2인분·2잔' 그 숫자, '반 그릇'은 0.5 (모르면 1) */
+export function menuQuantity(text, dish) {
+  const t = String(text || '');
+  if (/곱빼기/.test(t)) return 1.5;
+  const m = t.match(/(\d+(?:\.\d+)?)\s*(줄|개|인분|그릇|잔|조각|공기|접시|마리|장|캔|병|봉|컵)/);
+  if (m) {
+    let n = parseFloat(m[1]);
+    if (m[2] === '마리' && dish && /반 마리/.test(dish.unit)) n *= 2; // 치킨은 '반 마리'가 1인분
+    return Math.max(0.5, Math.min(10, n));
+  }
+  if (/(^|\s)반\s*(그릇|공기|인분|접시)?(\s|$)/.test(t)) return 0.5;
+  return 1;
+}
+
+/**
+ * 메뉴 이름 → 자동으로 더할 음식 [{name, amt}] (확실하지 않으면 빈 목록)
+ * 예) '김치찌개 백반' → 김치찌개 + 공기밥, '짜장면 곱빼기' → 짜장면 1.5, '교촌 허니콤보' → 후라이드치킨
+ */
+export function autoDishes(menu) {
+  const text = String(menu || '').trim();
+  const q = norm(text);
+  if (q.length < 2) return [];
+  // 음식 이름이 통째로 들어 있는 곳을 긴 이름부터 겹치지 않게 골라요 ('순대국밥'은 국밥 하나, '김밥 라면'은 둘)
+  const hits = [];
+  for (const d of DISHES)
+    for (const n of [d.name, ...d.alias]) {
+      const k = norm(n);
+      if (k.length < 2) continue;
+      let from = q.indexOf(k);
+      while (from >= 0) {
+        hits.push({ d, start: from, end: from + k.length, len: k.length });
+        from = q.indexOf(k, from + 1);
+      }
+    }
+  hits.sort((a, b) => b.len - a.len || a.start - b.start);
+  const taken = [];
+  const picked = [];
+  for (const h of hits) {
+    if (taken.some(([a, b]) => h.start < b && a < h.end)) continue;
+    taken.push([h.start, h.end]);
+    if (!picked.includes(h.d)) picked.push(h.d);
+  }
+  let dishes = picked.slice(0, 3);
+  if (!dishes.length) {
+    for (const [re, to] of MENU_RULES)
+      if (re.test(text)) {
+        const d = getDish(to(text));
+        if (d) dishes = [d];
+        break;
+      }
+  }
+  if (!dishes.length) return [];
+  const out = dishes.map((d) => ({ name: d.name, amt: dishes.length === 1 ? menuQuantity(text, d) : 1 }));
+  // 백반·정식이면 공기밥도 (밥이 이미 들어간 음식이면 빼고)
+  if (/백반|정식/.test(text) && !dishes.some((d) => /밥/.test(d.name))) out.push({ name: '공기밥', amt: 1 });
+  return out;
+}
+
 export function searchDishes(text, limit = 8) {
   const q = norm(text);
   if (!q) return [];
