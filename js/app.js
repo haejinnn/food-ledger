@@ -413,9 +413,12 @@ function homeB(c) {
   ${healthCard(c.d, c.dayWord, c.isToday)}
   ${oldPantryNote()}
   ${homeTodos()}
-  <div class="dock-space" aria-hidden="true"></div>
+  ${S.getSettings().dockFolded
+    ? `<div class="dock-space sm" aria-hidden="true"></div>
+  <button class="dock-mini" data-action="dock-fold" aria-expanded="false">${svg(P.plus, 16, 2.4)}빠른 기록 펼치기</button>`
+    : `<div class="dock-space" aria-hidden="true"></div>
   <div class="quick-dock" role="region" aria-label="빠른 기록">
-    <span class="dock-h">빠른 기록 · 누르면 바로 저장돼요</span>
+    <div class="dock-top"><span class="dock-h">빠른 기록 · 누르면 바로 저장돼요</span><button class="dock-fold" data-action="dock-fold" aria-expanded="true" aria-label="빠른 기록 접기">${svg(P.down, 16, 2.2)}접기</button></div>
     ${
       quick.length
         ? `<div class="dock-chips">${quick
@@ -424,7 +427,7 @@ function homeB(c) {
         : '<span class="dock-h">끼니를 몇 번 기록하면 자주 먹는 메뉴가 여기에 모여요</span>'
     }
     <button class="dock-in" data-action="add-meal-menu"><span>무엇을 먹었나요? (예: 김치찌개 백반)</span>${svg(P.camera, 18)}</button>
-  </div>`;
+  </div>`}`;
 }
 
 // ---------- 시안 C: 사진·아이콘 일기 ----------
@@ -1833,6 +1836,8 @@ function closeSheet() {
   if (sheet.open) sheet.close();
 }
 sheet.addEventListener('close', () => {
+  // 닫자마자 다른 창을 다시 열었으면(닫힘 알림이 늦게 오면) 새 창을 지우지 않아요
+  if (sheet.open) return;
   if (F && F.photoURL) URL.revokeObjectURL(F.photoURL);
   if (F && F.scans) F.scans.forEach((s) => URL.revokeObjectURL(s.url));
   F = null;
@@ -2769,7 +2774,7 @@ function openProfiles() {
       <div class="add-row"><input id="pf-new" class="input" maxlength="12" placeholder="이름 (예: 해진, 민수)" enterkeyhint="done"><button type="button" class="btn" data-action="add-profile">추가</button></div>
     </div>
     <p class="hint">기록·예산·인스타 카드는 사람마다 따로예요. 동기화 토큰은 기기에 한 번만 넣으면 모든 사용자에게 쓰여요.</p>
-    <a class="btn block ghost" href="#settings">${svg(P.gear, 18)}설정</a>
+    ${currentView() === 'settings' ? '' : `<button type="button" class="btn block ghost" data-action="goto-settings">${svg(P.gear, 18)}설정</button>`}
   </div>`);
 }
 
@@ -3350,6 +3355,13 @@ document.addEventListener('click', async (e) => {
         toast('되돌렸어요');
       });
     }
+    case 'goto-settings':
+      closeSheet();
+      location.hash = '#settings';
+      return;
+    case 'dock-fold':
+      S.setSettings({ dockFolded: !S.getSettings().dockFolded });
+      return render();
     case 'add-meal-menu':
       openMeal();
       return $('#f-menu', sheet)?.focus();

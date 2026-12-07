@@ -710,3 +710,9 @@ html[data-design="c"] .top h1 { font-weight: 900; }
 .dbadge { position: absolute; top: -7px; right: -3px; font-size: var(--t-xs); font-weight: 700; background: #6B8F3A; color: #fff; border-radius: var(--r-pill); padding: 1px 7px; white-space: nowrap; }
 .dbadge.soon { background: var(--warn); }
 .dbadge.over { background: var(--danger); }
+
+/* 빠른 기록 바 접기 */
+.dock-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dock-fold { display: inline-flex; align-items: center; gap: 2px; font: inherit; font-size: var(--t-xs); color: #B9C4BB; background: none; border: 0; padding: 4px 2px; cursor: pointer; min-height: 28px; }
+.dock-space.sm { height: 56px; }
+.dock-mini { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(96px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--t-sm); font-weight: 700; color: #fff; background: #18201A; border: 0; border-radius: var(--r-pill); padding: 10px 16px; box-shadow: 0 8px 18px rgba(0, 0, 0, .18); cursor: pointer; }
