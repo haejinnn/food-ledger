@@ -333,6 +333,28 @@ export function mealNutr(d) {
 }
 
 /**
+ * 음식 목록이 늘어난 뒤 예전 끼니 다시 보기: 그때 몰라서 비어 있던 영양을 채워요.
+ * - 직접 적은 영양은 건드리지 않아요
+ * - 고른 음식·재료가 없던 끼니는 메뉴 이름에서 음식을 찾아 넣어요 (기록할 때 자동 음식을 끈 끼니는 빼요)
+ * - 이미 영양이 있으면 새로 알게 된 게 있어 열량이 늘어날 때만 바꿔요 (지운 내 음식 때문에 줄어들지 않게)
+ * @returns {object|null} 바꿀 필드 { dishes?, nutr, nutrSrc } 또는 그대로면 null
+ */
+export function refreshMealNutr(m) {
+  if (!m || m.deleted) return null;
+  if (m.nutrSrc === 'manual' || (m.nutrManual && Number(m.nutrManual.kcal) > 0)) return null;
+  let d = m;
+  const named = (m.ingredients || []).some((it) => String(it.name || '').trim());
+  if (!m.nutr && !m.noAuto && !m.batchId && !(m.dishes || []).length && !(m.type === 'home' && named)) {
+    const auto = autoDishes(m.menu);
+    if (auto.length) d = { ...m, dishes: auto };
+  }
+  const r = mealNutr(d);
+  if (!r.n || !(Number(r.n.kcal) > 0)) return null;
+  if (m.nutr && !(Number(r.n.kcal) > (Number(m.nutr.kcal) || 0))) return null;
+  return { ...(d !== m ? { dishes: d.dishes } : {}), nutr: r.n, nutrSrc: r.src };
+}
+
+/**
  * 끼니 영양이 어디서 왔는지 한 줄씩: 만들어 둔 음식 한 끼 몫, 재료, 고른 음식, 더한 재료.
  * 계산하지 못한 재료도 n: null과 이유(why)를 담아 돌려줘요.
  * @returns {Array<{name, src: 'batch'|'ing'|'dish'|'extra', amount, n, why?}>}

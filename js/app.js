@@ -2501,6 +2501,8 @@ async function saveMeal() {
   }
   const prevBatch = form.prevBatch;
   d.dishes = (d.dishes || []).filter((x) => (x.ing ? N.findFood(x.name) : N.getDish(x.name))).map(({ auto, ...x }) => x);
+  // 자동으로 찾은 음식을 끈 끼니는 나중에 음식 목록이 늘어도 다시 채우지 않아요
+  if (form.autoOff) d.noAuto = true;
   if (!d.nutrManual || !Number(d.nutrManual.kcal)) delete d.nutrManual;
   const nr = N.mealNutr(d);
   if (nr.n) {
@@ -4264,7 +4266,22 @@ S.onChange((reason) => {
   if (!['sync', 'switch', 'profiles', 'others'].includes(reason)) Sync.schedule();
   if (reason === 'switch') photoURLs.clear();
   if (reason !== 'silent') render();
+  // 다른 기기에서 받아 온 예전 끼니도 지금 음식 목록으로 영양을 채워요
+  if (reason === 'sync' || reason === 'switch') setTimeout(backfillMeals, 0);
 });
+
+/** 음식 목록이 늘어 이제 알 수 있게 된 예전 끼니의 영양·열량을 채워요 */
+function backfillMeals() {
+  let n = 0;
+  for (const m of S.meals()) {
+    const patch = N.refreshMealNutr(m);
+    if (!patch) continue;
+    S.upsert('meals', { ...m, ...patch });
+    n++;
+  }
+  if (n) toast(`예전 끼니 ${n}개의 영양·열량을 채웠어요`);
+  return n;
+}
 
 let lastErr = '';
 Sync.onStatus((st) => {
@@ -4312,6 +4329,7 @@ function applyDesign() {
 }
 applyDesign();
 render();
+backfillMeals();
 if (S.storageStale())
   toast('기기 저장소를 열지 못해 예전 기록이 보일 수 있어요. 앱을 완전히 닫았다가 다시 열어 주세요. 지금 적는 기록은 다음에 합쳐져요.', 9000);
 S.sweepPendingPhotos().finally(() => Sync.sync().catch(() => {}));

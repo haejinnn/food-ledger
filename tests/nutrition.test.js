@@ -277,3 +277,32 @@ test('잔여 칼로리: 먹은 열량 − (기초대사 × 활동량 + 운동)',
   assert.equal(r.rest, 1500 - r.spent);
   assert.equal(N.energyBalance(1500, 0, {}), null);
 });
+
+test('예전 끼니 다시 보기: 음식 목록에 새로 생긴 음식이면 영양을 채워요', () => {
+  freshUser();
+  const base = { date: '2026-12-01', meal: '아침', type: 'out', menu: '아이스아메리카노', cost: 4500, dishes: [] };
+  // 영양이 비어 있던 끼니 → 메뉴에서 음식을 찾아 채워요
+  const p = N.refreshMealNutr(base);
+  assert.deepEqual(p.dishes.map((x) => x.name), ['아메리카노']);
+  assert.equal(p.nutr.kcal, 10);
+  assert.equal(p.nutrSrc, 'dish');
+  // 이미 같은 값이면 바꾸지 않아요
+  assert.equal(N.refreshMealNutr({ ...base, ...p }), null);
+  // 직접 적은 영양, 자동 음식을 끈 끼니, 찾을 수 없는 메뉴는 그대로
+  assert.equal(N.refreshMealNutr({ ...base, nutrManual: { kcal: 50 }, nutr: { kcal: 50 }, nutrSrc: 'manual' }), null);
+  assert.equal(N.refreshMealNutr({ ...base, noAuto: true }), null);
+  assert.equal(N.refreshMealNutr({ ...base, menu: '알 수 없는 메뉴' }), null);
+  // 재료로 적은 집밥은 메뉴 이름으로 음식을 더하지 않아요
+  assert.equal(N.refreshMealNutr({ ...base, type: 'home', menu: '마녀스프', ingredients: [{ name: '알수없는재료', size: '100g' }] }), null);
+});
+
+test('예전 끼니 다시 보기: 몰랐던 재료를 알게 돼 열량이 늘 때만 바꿔요', () => {
+  freshUser();
+  const m = { date: '2026-12-01', meal: '점심', type: 'home', menu: '닭가슴살', ingredients: [{ name: '닭가슴살', size: '1kg', price: 9000, portion: 5 }], dishes: [] };
+  const fresh = N.mealNutr(m).n;
+  assert.ok(fresh.kcal > 0);
+  // 그때는 일부만 알아서 적게 잡혔던 끼니 → 채워요
+  assert.equal(N.refreshMealNutr({ ...m, nutr: { ...fresh, kcal: 10 }, nutrSrc: 'ing' }).nutr.kcal, fresh.kcal);
+  // 지금 계산이 더 적으면(내 음식을 지웠을 때 등) 예전 값을 둬요
+  assert.equal(N.refreshMealNutr({ ...m, nutr: { ...fresh, kcal: fresh.kcal + 100 }, nutrSrc: 'ing' }), null);
+});
