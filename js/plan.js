@@ -9,8 +9,23 @@ export const WHEN_ORDER = [['am', '아침'], ['', '언제든'], ['pm', '저녁']
 const WHEN_RANK = { am: 0, '': 1, pm: 2 };
 const whenRank = (t) => WHEN_RANK[t.when || ''] ?? 1;
 export const whenLabel = (w) => (w === 'am' ? '아침' : w === 'pm' ? '저녁' : '');
+const KIND_ORDER = Object.keys(TODO_KINDS);
+const kindRank = (t) => {
+  const i = KIND_ORDER.indexOf(t.kind);
+  return i < 0 ? KIND_ORDER.length : i;
+};
 const byDate = (a, b) =>
-  (a.date || '9999') < (b.date || '9999') ? -1 : (a.date || '9999') > (b.date || '9999') ? 1 : whenRank(a) - whenRank(b) || (a.createdAt || 0) - (b.createdAt || 0);
+  (a.date || '9999') < (b.date || '9999')
+    ? -1
+    : (a.date || '9999') > (b.date || '9999')
+      ? 1
+      : whenRank(a) - whenRank(b) || kindRank(a) - kindRank(b) || (a.createdAt || 0) - (b.createdAt || 0);
+
+/** 종류별 남은 할 일 수 (필터 칩에 보여 줘요) */
+export function kindCounts(list = todos()) {
+  const open = list.filter((t) => !t.done && !t.deleted);
+  return KIND_ORDER.map((k) => ({ kind: k, label: TODO_KINDS[k].label, n: open.filter((t) => (TODO_KINDS[t.kind] ? t.kind : 'etc') === k).length }));
+}
 
 /** 하루 묶음을 아침 · 언제든 · 저녁으로 나눠요. 아침·저녁을 고른 일이 없으면 한 덩어리로 */
 export function splitWhen(items) {

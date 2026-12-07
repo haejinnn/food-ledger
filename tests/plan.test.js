@@ -333,3 +333,16 @@ test('아침·저녁: 하루 안에서 아침 → 언제든 → 저녁 순서로
   // 반복하면 아침·저녁도 그대로 이어져요
   assert.equal(PL.nextRepeat({ ...list[2], repeat: 'daily' }, TODAY).when, 'am');
 });
+
+test('같은 날·같은 때 안에서는 종류순, 종류별 남은 수', () => {
+  const list = [
+    { id: 'e', title: '기타', kind: 'etc', date: TODAY, createdAt: 1 },
+    { id: 's', title: '장보기', kind: 'shop', date: TODAY, createdAt: 2 },
+    { id: 'p', title: '밀프랩', kind: 'prep', date: TODAY, createdAt: 3 },
+    { id: 'pm', title: '저녁 밀프랩', kind: 'prep', date: TODAY, when: 'pm', createdAt: 0 },
+    { id: 'x', title: '끝낸 장보기', kind: 'shop', date: TODAY, done: true },
+  ];
+  const today = PL.todoGroups(TODAY, list).groups.find((g) => g.key === 'today').items;
+  assert.deepEqual(today.map((t) => t.id), ['p', 's', 'e', 'pm']);
+  assert.deepEqual(PL.kindCounts(list).map((c) => `${c.kind}:${c.n}`), ['prep:2', 'ready:0', 'shop:1', 'etc:1']);
+});
