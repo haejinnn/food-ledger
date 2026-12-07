@@ -11,19 +11,20 @@ const dataKey = (id) => (id === 'main' ? 'fl.data.v1' : `fl.data.v1.${id}`);
 
 export const MEALS = ['아침', '점심', '저녁', '간식'];
 
+// 분류 색: 버튼·진행(초록)과 경고(호박색)와 겹치지 않게 분류마다 따로 정해요
 export const TYPES = {
-  home: { label: '집밥', bg: '#E4F1E8', fg: '#22663F' },
-  delivery: { label: '배달', bg: '#FBE9DC', fg: '#9A4510' },
+  home: { label: '집밥', bg: '#DDF1EE', fg: '#0F6B63' },
+  delivery: { label: '배달', bg: '#F3E6F6', fg: '#8A3B9E' },
   dineout: { label: '외식', bg: '#E2EAF6', fg: '#2B5FA8' },
-  store: { label: '편의점', bg: '#ECE6F5', fg: '#5E4592' },
+  store: { label: '편의점', bg: '#EFEAE0', fg: '#5F5545' },
   cafe: { label: '카페', bg: '#F1E7DC', fg: '#7A4E22' },
 };
 
 export const CATS = {
-  grocery: { label: '장보기', color: '#2E7D4F', bg: '#E4F1E8', fg: '#22663F' },
-  delivery: { label: '배달', color: '#E8975A', bg: '#FBE9DC', fg: '#9A4510' },
-  dineout: { label: '외식', color: '#8DB3E2', bg: '#E2EAF6', fg: '#2B5FA8' },
-  cafe: { label: '카페·편의점', color: '#6B4423', bg: '#F1E7DC', fg: '#7A4E22' },
+  grocery: { label: '장보기', color: '#7C8F2A', bg: '#EEF1DC', fg: '#5B6B1F' },
+  delivery: { label: '배달', color: '#A75BB8', bg: '#F3E6F6', fg: '#8A3B9E' },
+  dineout: { label: '외식', color: '#6E9BD6', bg: '#E2EAF6', fg: '#2B5FA8' },
+  cafe: { label: '카페·편의점', color: '#8B5E34', bg: '#F1E7DC', fg: '#7A4E22' },
   etc: { label: '기타', color: '#B8B2A5', bg: '#EFECE5', fg: '#4A4740' },
 };
 
@@ -326,9 +327,9 @@ export const getTodo = (id) => todos().find((t) => t.id === id);
 // 준비할 일 종류
 // 종류마다 색과 아이콘이 달라요 (목록에서 한눈에 구분되게)
 export const TODO_KINDS = {
-  prep: { label: '밀프랩', hint: '여러 끼를 한 번에 만들어 두기', bg: '#FBE9DC', fg: '#9A4510', icon: 'pot' },
-  ready: { label: '손질·준비', hint: '채소 손질, 해동, 도시락 싸기', bg: '#E4F1E8', fg: '#22663F', icon: 'knife' },
-  shop: { label: '장보기', hint: '사러 갈 것', bg: '#E2EAF6', fg: '#2B5FA8', icon: 'cart' },
+  prep: { label: '밀프랩', hint: '여러 끼를 한 번에 만들어 두기', bg: '#FBE7F0', fg: '#9C2E62', icon: 'pot' },
+  ready: { label: '손질·준비', hint: '채소 손질, 해동, 도시락 싸기', bg: '#DDF1EE', fg: '#0F6B63', icon: 'knife' },
+  shop: { label: '장보기', hint: '사러 갈 것', bg: '#EEF1DC', fg: '#5B6B1F', icon: 'cart' },
   etc: { label: '기타', hint: '', bg: '#EFECE5', fg: '#4A4740', icon: 'checklist' },
 };
 

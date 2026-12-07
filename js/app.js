@@ -181,7 +181,7 @@ const view = $('#view');
 const sheet = $('#sheet');
 const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch };
 const currentView = () => {
-  const v = location.hash.slice(1);
+  const v = location.hash.slice(1).split('/')[0];
   return VIEWS[v] ? v : 'home';
 };
 
@@ -218,8 +218,8 @@ const userBtn = () => {
   const p = S.activeProfile();
   return `<button class="user-btn" data-action="profiles" aria-label="지금 사용자 ${esc(p.name)} · 사용자 바꾸기">${avatar(p)}</button>`;
 };
-const gearBtn = () =>
-  `${userBtn()}<a class="icon-btn" href="#search" aria-label="기록 찾기">${svg(P.search, 20)}</a><a class="icon-btn" href="#settings" aria-label="설정">${svg(P.gear, 20)}</a>`;
+// 오른쪽 위: 사용자(누르면 사용자 바꾸기·설정)와 찾기 두 개만
+const gearBtn = () => `${userBtn()}<a class="icon-btn" href="#search" aria-label="기록 찾기">${svg(P.search, 20)}</a>`;
 
 const badge = (t) => `<span class="badge" style="background:${t.bg};color:${t.fg}">${t.label}</span>`;
 
@@ -238,18 +238,11 @@ function renderHome() {
   const remain = budget - sp.total;
   const list = T.mealsOn(d);
   const ms = T.mealStats(list);
-  const ws = T.weekStart(d);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const date = T.addDays(ws, i);
-    return { date, total: T.sum(T.mealsOn(date), (m) => m.cost) };
-  });
-  const max = Math.max(...days.map((x) => x.total), 1);
-  const top = days.reduce((a, b) => (b.total > a.total ? b : a));
   const dayWord = isToday ? '오늘' : '이날';
   const wsToday = N.workoutsOn(d);
 
   let foot = '';
-  if (!budget) foot = `<a class="sub foot" href="#settings">설정에서 한 달 예산을 정하면 남은 금액을 알려 드려요 ›</a>`;
+  if (!budget) foot = `<a class="sub foot" href="#settings/budget">설정에서 한 달 예산을 정하면 남은 금액을 알려 드려요 ›</a>`;
   else if (isCurMonth && remain > 0) foot = `<p class="sub foot">남은 ${left}일 동안 하루 약 <b class="num">${won(remain / left)}</b> 쓸 수 있어요</p>`;
   else if (isCurMonth && remain <= 0) foot = `<p class="sub foot">이번 달 예산을 넘었어요. 남은 기간은 집밥 위주로 가 볼까요?</p>`;
 
@@ -277,17 +270,8 @@ function renderHome() {
     ${foot}
   </section>
 
-  <div class="grid3">
-    <div class="stat"><div class="k">${dayWord} 식비</div><div class="v num">${won(ms.total)}</div></div>
-    <div class="stat"><div class="k">집밥 비율</div><div class="v num accent">${ms.count ? Math.round(ms.homeRatio * 100) + '%' : '–'}</div></div>
-    <div class="stat"><div class="k">1끼 평균</div><div class="v num">${ms.count ? won(ms.avg) : '–'}</div></div>
-  </div>
-
-  ${healthCard(d, dayWord, isToday)}
-  ${oldPantryNote()}
-  ${homeTodos()}
   <section class="sec">
-    <div class="section-h"><h2>${dayWord} 먹은 것</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
+    <div class="section-h"><h2>${dayWord} 먹은 것${ms.count ? ` <small class="muted num">${won(ms.total)}</small>` : ''}</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
     ${
       list.length
         ? `<ul class="list">${list.map(mealItem).join('')}</ul>`
@@ -295,12 +279,27 @@ function renderHome() {
     }
   </section>
 
+  ${healthCard(d, dayWord, isToday)}
+  ${oldPantryNote()}
+  ${homeTodos()}
+
   <section class="sec">
     <div class="section-h"><h2>${dayWord} 운동</h2><button class="link-btn" data-action="add-workout">+ 운동 기록</button></div>
     ${wsToday.length ? `<ul class="list">${wsToday.map(workoutItem).join('')}</ul>` : `<p class="hint">기록한 운동이 없어요.</p>`}
-  </section>
+  </section>`;
+}
 
-  <section class="card">
+// 이번 주 먹은 식비 막대: 리포트 화면에서 보여 줘요 (홈은 오늘 기록을 먼저 보이게)
+function weekChartCard(d) {
+  const t = T.today();
+  const ws = T.weekStart(d);
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = T.addDays(ws, i);
+    return { date, total: T.sum(T.mealsOn(date), (m) => m.cost) };
+  });
+  const max = Math.max(...days.map((x) => x.total), 1);
+  const top = days.reduce((a, b) => (b.total > a.total ? b : a));
+  return `<section class="card">
     <div class="row"><h2 class="h-sm">이번 주 먹은 식비</h2><span class="num strong">${won(T.sum(days, (x) => x.total))}</span></div>
     <div class="chart">
       ${days
@@ -321,9 +320,9 @@ function renderHome() {
 
 // 하루 영양: 먹은 열량·탄단지를 목표와 비교하고, 운동으로 쓴 열량도 함께 보여 줘요
 const MACROS = [
-  ['탄수화물', 'c', '#E8975A'],
-  ['단백질', 'p', '#2E7D4F'],
-  ['지방', 'f', '#8DB3E2'],
+  ['탄수화물', 'c', '#D9A441'],
+  ['단백질', 'p', '#4C8BD9'],
+  ['지방', 'f', '#A07DD1'],
 ];
 function healthCard(d, dayWord, isToday) {
   const x = N.dayNutr(d);
@@ -339,7 +338,7 @@ function healthCard(d, dayWord, isToday) {
   if (t && x.known && n.p < t.p * 0.8 && !gaps.some((g) => g.k === 'p')) notes.push(`단백질이 <b class="num">${fmt(t.p - n.p)}g</b> 부족해요`);
   if (!x.count && !x.burn) notes.push('끼니를 기록하면 칼로리와 탄단지가 자동으로 계산돼요');
   if (x.missing) notes.push(`영양 정보가 없는 끼니 ${x.missing}개는 빠져 있어요`);
-  if (!t) notes.push(`<a href="#settings">설정에서 목표를 정하면 비교해 드려요 ›</a>`);
+  if (!t) notes.push(`<a href="#settings/body">설정에서 목표를 정하면 비교해 드려요 ›</a>`);
   const pct = t ? Math.min(100, (n.kcal / t.kcal) * 100) : 0;
 
   // 리포트처럼 이번 주·이번 달 평균과 운동도 함께
@@ -522,7 +521,7 @@ function openTodo(id, preset = {}) {
       <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
       <h2>${F.isNew ? '할 일 추가' : '할 일 고치기'}</h2>
     </div>
-    <fieldset><legend>유형</legend>
+    <fieldset><legend>종류</legend>
       <div class="seg cols4">${Object.entries(S.TODO_KINDS)
         .map(([k, v]) => `<button type="button" class="chip kind-chip" data-group="kind" data-val="${k}" style="--kfg:${v.fg}">${svg(P[v.icon], 15, 2)}${v.label}</button>`)
         .join('')}</div>
@@ -822,20 +821,20 @@ function renderPantry() {
         : `<ul class="pantry">${lots.map(lotCard).join('')}</ul>`;
   return `${batchSection()}
   <div class="section-h pantry-h"><h2>남은 재료 <small class="muted">${lots.length === all.length ? all.length : `${lots.length} / ${all.length}`}</small></h2>
-    <div class="seg-icons" role="group" aria-label="보기 방식">${PANTRY_VIEWS.map(
-      ([k, l, ico]) => `<button class="icon-btn plain sm" data-action="pantry-pref" data-k="view" data-val="${k}" aria-label="${l}로 보기" aria-pressed="${pp.view === k}">${svg(P[ico], 18)}</button>`,
-    ).join('')}</div>
+    <button class="link-btn" data-action="add-stock">+ 있던 재료 등록</button>
   </div>
   <p class="hint">끼니 기록의 재료로 쓴 만큼 빠져요. 기록 없이 다 쓴 재료는 '다 썼어요'(✓)를 눌러 주세요. 재료를 누르면 얼마나 썼는지 볼 수 있어요.</p>
-  <button class="btn block ghost sm" data-action="add-stock">${svg(P.plus, 16, 2)}장보기 없이 있던 재료 등록</button>
-  ${old ? `<p class="warn-box small">산 지 일주일이 넘은 재료가 ${old}개 있어요. 먼저 써 볼까요?</p>` : ''}
   <div class="pantry-tools">
-    <div class="chips" role="group" aria-label="거르기">${T.PANTRY_FILTERS.map(
-      ([k, l]) => `<button class="pill sm" data-action="pantry-pref" data-k="filter" data-val="${k}" aria-pressed="${pp.filter === k}">${l}</button>`,
-    ).join('')}</div>
+    <div class="chips" role="group" aria-label="거르기">${T.PANTRY_FILTERS.map(([k, l]) => {
+      const n = k === 'old' ? old : 0;
+      return `<button class="pill sm ${k === 'old' && old ? 'warn-pill' : ''}" data-action="pantry-pref" data-k="filter" data-val="${k}" aria-pressed="${pp.filter === k}">${l}${n ? ` ${n}` : ''}</button>`;
+    }).join('')}</div>
     <label class="visually-hidden" for="pantry-sort">정렬</label>
     <select id="pantry-sort" class="input sm-select" data-pantry-sort>${T.PANTRY_SORTS.map(([k, l]) => `<option value="${k}" ${pp.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
   </div>
+  <div class="seg cols3" role="group" aria-label="보기 방식">${PANTRY_VIEWS.map(
+    ([k, l]) => `<button class="chip" data-action="pantry-pref" data-k="view" data-val="${k}" aria-pressed="${pp.view === k}">${l}</button>`,
+  ).join('')}</div>
   ${lots.length ? list : `<p class="hint center">조건에 맞는 재료가 없어요.</p>`}`;
 }
 
@@ -1179,6 +1178,8 @@ function renderReport() {
     <p class="muted small m0">${Math.round(pct * 100)}% 사용 · <b class="num ink">${won(Math.abs(remain))}</b> ${remain >= 0 ? (finished ? '남기고 마감했어요' : '남았어요') : '초과했어요'}</p>` : ''}
   </section>
 
+  ${weekChartCard(state.date)}
+
   <section class="card donut-card">
     <div class="donut" role="img" aria-label="분류별 지출 비율: ${esc(donutLabel || '기록 없음')}" style="background:${donutBg}">
       <div><span class="num strong">${ms.count}</span><span class="muted tiny">끼 기록</span></div>
@@ -1365,35 +1366,36 @@ function tabOrderSection() {
   </section>`;
 }
 
-function renderSettings() {
+// 설정: 묶음 목록을 먼저 보여 주고, 누르면 그 묶음 화면(#settings/이름)으로 들어가요
+const SETTING_PAGES = {
+  budget: '가계부',
+  tpl: '자주 먹는 메뉴',
+  tabs: '내역 탭 순서',
+  body: '몸 · 영양 목표',
+  sync: '기기 간 동기화 · GitHub',
+  backup: '백업',
+  data: '데이터',
+};
+const settingsPage = () => {
+  const k = location.hash.slice(1).split('/')[1] || '';
+  return SETTING_PAGES[k] ? k : '';
+};
+
+function settingsSection(k) {
   const p = S.prefs();
   const c = Sync.config();
   const st = Sync.getStatus();
   const on = Sync.isConfigured();
-  return `
-  <header class="top">
-    <div><a class="eyebrow back" href="#home">‹ 홈으로</a><h1>설정</h1></div>
-  </header>
-
-  <section class="card form-card">
-    <h2 class="h-sm">사용자</h2>
-    <p class="hint">사람마다 기록·예산이 따로 저장돼요. 같은 저장소에 연결하면 사용자 목록도 함께 맞춰져요.</p>
-    <button class="btn ghost user-row" data-action="profiles">${avatar(S.activeProfile())}<span>지금 사용자 <b>${esc(S.activeProfile().name)}</b></span><span class="muted">바꾸기·추가 ›</span></button>
-  </section>
-
+  if (k === 'budget')
+    return `
   <section class="card form-card">
     <h2 class="h-sm">가계부</h2>
     <div class="field"><label for="s-budget">한 달 식비 예산</label>
       <div class="money"><span>₩</span><input id="s-budget" inputmode="numeric" data-setpref="budget" value="${fmt(p.budget)}" placeholder="300,000"></div>
     </div>
-  </section>
-
-  ${bodySection()}
-
-  ${tabOrderSection()}
-
-  ${
-    S.templates().length
+  </section>`;
+  if (k === 'tpl')
+    return S.templates().length
       ? `<section class="card form-card">
     <h2 class="h-sm">자주 먹는 메뉴</h2>
     <ul class="tpl-list">${S.templates()
@@ -1404,9 +1406,11 @@ function renderSettings() {
       )
       .join('')}</ul>
   </section>`
-      : ''
-  }
-
+      : `<div class="empty">자주 먹는 메뉴가 없어요.<br>끼니 기록에서 '자주 먹는 메뉴로 저장'을 켜면 여기에 모여요.</div>`;
+  if (k === 'tabs') return tabOrderSection();
+  if (k === 'body') return bodySection();
+  if (k === 'sync')
+    return `
   <section class="card form-card">
     <h2 class="h-sm">기기 간 동기화 · GitHub</h2>
     <p class="hint">휴대폰과 PC의 기록을 맞추려면 본인 GitHub의 <b>비공개 저장소</b>와 연결하세요. 연결하지 않아도 이 기기에서는 그대로 쓸 수 있어요.</p>
@@ -1422,8 +1426,9 @@ function renderSettings() {
       <button class="btn ghost" data-action="gh-sync" ${on ? '' : 'disabled'}>지금 동기화</button>
     </div>
     ${on ? `<button class="link-btn danger-text" data-action="gh-disconnect">이 기기에서 연결 해제</button>` : ''}
-  </section>
-
+  </section>`;
+  if (k === 'backup')
+    return `
   <section class="card form-card">
     <h2 class="h-sm">백업</h2>
     <div class="grid2">
@@ -1436,14 +1441,62 @@ function renderSettings() {
     </div>
     <button class="btn ghost" data-action="export-csv-workouts">운동 CSV</button>
     <p class="hint">CSV는 엑셀·구글 시트에서 열 수 있어요. 백업 파일에는 사진이 들어가지 않아요.</p>
-  </section>
-
+  </section>`;
+  if (k === 'data')
+    return `
   <section class="card form-card">
     <h2 class="h-sm">데이터</h2>
     <p class="hint">${esc(S.activeProfile().name)}: 끼니 ${S.meals().length}개 · 구매 ${S.purchases().length}개 저장됨</p>
     <div id="storage-note">${storageNote()}</div>
     <button class="btn block danger" data-action="wipe">${esc(S.activeProfile().name)}의 모든 기록 삭제</button>
   </section>`;
+  return '';
+}
+
+const setRow = (k, title, meta = '', right = '') =>
+  `<a class="gi" href="#settings/${k}"><span class="grow"><b>${title}</b>${meta ? `<small>${meta}</small>` : ''}</span>${right ? `<span class="muted small num">${right}</span>` : ''}<span class="chev" aria-hidden="true">›</span></a>`;
+
+function renderSettings() {
+  const k = settingsPage();
+  if (k)
+    return `
+  <header class="top">
+    <div><a class="eyebrow back" href="#settings">‹ 설정</a><h1>${SETTING_PAGES[k]}</h1></div>
+  </header>
+  <div class="set-page">${settingsSection(k)}</div>`;
+  const p = S.prefs();
+  const t = N.target();
+  const on = Sync.isConfigured();
+  const last = S.getSettings().lastSync;
+  return `
+  <header class="top">
+    <div><a class="eyebrow back" href="#home">‹ 홈으로</a><h1>설정</h1></div>
+  </header>
+
+  <section class="card form-card">
+    <h2 class="h-sm">사용자</h2>
+    <p class="hint">사람마다 기록·예산이 따로 저장돼요. 같은 저장소에 연결하면 사용자 목록도 함께 맞춰져요.</p>
+    <button class="btn ghost user-row" data-action="profiles">${avatar(S.activeProfile())}<span>지금 사용자 <b>${esc(S.activeProfile().name)}</b></span><span class="muted">바꾸기·추가 ›</span></button>
+  </section>
+
+  <p class="set-label">가계부</p>
+  <nav class="set-group">
+    ${setRow('budget', '한 달 식비 예산', '', won(p.budget))}
+    ${setRow('tpl', '자주 먹는 메뉴', '', `${S.templates().length}개`)}
+    ${setRow('tabs', '내역 탭 순서', orderTabs().map(([, l]) => l).join(' · '))}
+  </nav>
+
+  <p class="set-label">영양</p>
+  <nav class="set-group">
+    ${setRow('body', '몸 · 영양 목표', t ? `하루 ${fmt(t.kcal)}kcal` : '목표를 정하면 비교해 드려요', S.foods().length ? `내가 적은 영양 ${S.foods().length}개` : '')}
+  </nav>
+
+  <p class="set-label">기록 보관</p>
+  <nav class="set-group">
+    ${setRow('sync', '기기 간 동기화 · GitHub', on ? (last ? `연결됨 · ${new Date(last).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : '연결됨') : '연결 안 됨 · 이 기기에만 저장 중')}
+    ${setRow('backup', '백업', '백업 파일 · CSV')}
+    ${setRow('data', '데이터', `끼니 ${S.meals().length}개 · 구매 ${S.purchases().length}개`)}
+  </nav>`;
 }
 
 // 이 기기 저장 공간 상태: 기록 크기, 남은 공간, 브라우저가 지우지 않게 보호됐는지, 저장 실패 여부
@@ -1574,6 +1627,15 @@ function openMeal(id) {
   openSheet(`
   <form class="sheet-form" data-form="meal" novalidate>
     ${sheetHead(F.isNew ? '끼니 기록' : '기록 수정', d.date)}
+    <div class="meal-top">
+      <div class="photo-pick sm" id="photo-pick">${svg(P.camera, 22, 1.6)}<span>사진</span>
+        <input type="file" accept="image/*" data-f="photo" aria-label="사진 선택"></div>
+      <div class="field grow"><label for="f-menu">메뉴</label>
+        <input id="f-menu" class="input" data-f="menu" value="${esc(d.menu)}" placeholder="예) 닭가슴살 덮밥" autocomplete="off" list="dl-menu" maxlength="60">
+        <datalist id="dl-menu">${menus.map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist>
+        <button type="button" class="link-btn danger-text self-start" data-action="remove-photo" id="photo-remove" hidden>사진 지우기</button>
+      </div>
+    </div>
     <div class="batch-pick" id="batch-pick">
       <span class="lbl">만들어 둔 음식에서 한 끼</span>
       <div class="chips scroll-line">${bs
@@ -1584,9 +1646,14 @@ function openMeal(id) {
       <span class="grow"><b id="batch-on-name"></b><small id="batch-on-meta"></small></span>
       <button type="button" class="link-btn" data-action="unuse-batch">연결 해제</button>
     </div>
-    <div class="photo-pick" id="photo-pick">${svg(P.camera, 28, 1.6)}<span>사진 추가 · 촬영 또는 앨범</span>
-      <input type="file" accept="image/*" data-f="photo" aria-label="사진 선택"></div>
-    <button type="button" class="link-btn danger-text self-start" data-action="remove-photo" id="photo-remove" hidden>사진 지우기</button>
+
+    ${
+        tpls.length
+          ? `<div class="chips scroll-line tpl-row" role="group" aria-label="자주 먹는 메뉴">${tpls
+              .map((t) => `<button type="button" class="pill" data-action="use-tpl" data-id="${esc(t.id)}">${esc(t.menu)}</button>`)
+              .join('')}</div>`
+          : ''
+      }
 
     <fieldset><legend>끼니</legend>
       <div class="seg cols4">${MEALS.map((m) => `<button type="button" class="chip" data-group="meal" data-val="${m}">${m}</button>`).join('')}</div>
@@ -1597,20 +1664,9 @@ function openMeal(id) {
         .join('')}</div>
     </fieldset>
 
-    <div class="field"><label for="f-menu">메뉴</label>
-      ${
-        tpls.length
-          ? `<div class="chips scroll-line tpl-row" role="group" aria-label="자주 먹는 메뉴">${tpls
-              .map((t) => `<button type="button" class="pill" data-action="use-tpl" data-id="${esc(t.id)}">${esc(t.menu)}</button>`)
-              .join('')}</div>`
-          : ''
-      }
-      <input id="f-menu" class="input" data-f="menu" value="${esc(d.menu)}" placeholder="예) 닭가슴살 덮밥" autocomplete="off" list="dl-menu" maxlength="60">
-      <datalist id="dl-menu">${menus.map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist>
-    </div>
-
-    <section class="cost-box" id="home-box">
-      <div class="row"><h3 id="home-box-h">재료 원가로 계산</h3></div>
+    <details class="fold" id="home-box" open>
+      <summary><h3 id="home-box-h">재료 원가로 계산</h3><b class="num fold-sum" id="home-total-sum"></b></summary>
+      <div class="cost-box">
       <p class="hint" id="home-box-hint">구매한 품목에서 고르면 가격·용량이 채워져요. 쓴 양(g)을 적으면 그만큼만 계산해요.</p>
       <div class="ing head" aria-hidden="true"><span>재료</span><span class="r">산 가격</span><span class="r">쓴 양</span><span></span></div>
       <div id="ing-list"></div>
@@ -1628,15 +1684,17 @@ function openMeal(id) {
       </div>
       <div class="row total"><span id="home-total-l">이 한 끼 원가</span><b class="num" id="home-total"></b></div>
       <datalist id="dl-groc">${groc.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
-    </section>
+      </div>
+    </details>
 
     <div class="field" id="paid-box"><label for="f-amount">결제 금액</label>
       <div class="money"><span>₩</span><input id="f-amount" data-f="cost" inputmode="numeric" placeholder="0" value="${fmt(d.cost)}"></div>
       <p class="hint">배달·외식·편의점·카페 금액은 가계부 지출에 자동으로 들어가요.</p>
     </div>
 
+    <details class="fold" id="nutr-fold" ${!F.isNew || (d.dishes || []).length ? 'open' : ''}>
+      <summary><h3>영양</h3><span class="nutr-sum num fold-sum" id="nutr-sum"></span></summary>
     <section class="nutr-box" id="nutr-box">
-      <div class="row"><h3>영양</h3><span class="nutr-sum num" id="nutr-sum"></span></div>
       <p class="hint" id="nutr-src"></p>
       <ul class="nutr-break" id="nutr-break" aria-label="음식·재료별 영양"></ul>
       <div id="nutr-unknown"></div>
@@ -1657,7 +1715,11 @@ function openMeal(id) {
         <p class="hint">열량을 적으면 자동 계산 대신 이 값을 써요. 비우면 다시 자동으로 계산해요.</p>
       </details>
     </section>
+    </details>
 
+    <details class="fold" id="more-fold" ${d.memo || d.rating ? 'open' : ''}>
+      <summary><h3>만족도 · 메모</h3><span class="fold-sum muted">${d.rating ? `★ ${Number(d.rating)}` : ''}</span></summary>
+      <div class="fold-body">
     <div class="field"><span class="lbl" id="lbl-rate">만족도</span>
       <div class="stars" role="group" aria-labelledby="lbl-rate">${[1, 2, 3, 4, 5]
         .map((n) => `<button type="button" class="star" data-action="rate" data-n="${n}" aria-label="별점 ${n}점">${STAR}</button>`)
@@ -1668,6 +1730,8 @@ function openMeal(id) {
     </div>
     <label class="switch"><span>인스타 카드에 포함하기</span><input type="checkbox" data-f="inCard" ${d.inCard !== false ? 'checked' : ''}></label>
     <label class="switch" id="tpl-switch"><span>자주 먹는 메뉴로 저장<small>메뉴·유형·재료 구성을 다음에 한 번에 불러와요</small></span><input type="checkbox" data-f="saveTpl"></label>
+      </div>
+    </details>
     <button type="submit" class="btn block">저장하기</button>
     ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
   </form>`);
@@ -1758,6 +1822,7 @@ function refreshMeal() {
   if (bt) d.cost = batchMealCost(bt, d.ingredients);
   else if (home && hasIng) d.cost = ingCost(d.ingredients);
   $('#home-total', sheet).textContent = won(d.cost);
+  $('#home-total-sum', sheet).textContent = won(d.cost);
   $$('[data-f="cost"]', sheet).forEach((i) => {
     if (i !== document.activeElement) i.value = fmt(d.cost);
   });
@@ -2188,7 +2253,7 @@ function openWorkout(id) {
             .join('')}</div></div>`
         : ''
     }
-    <fieldset><legend>유형</legend>
+    <fieldset><legend>종류</legend>
       <div class="chips">${N.WORKOUTS.map(([k]) => `<button type="button" class="pill" data-group="kind" data-val="${k}">${k}</button>`).join('')}</div>
     </fieldset>
     <div class="field" id="wk-name-f"><label for="w-name">운동 이름</label><input id="w-name" class="input" data-f="name" value="${esc(d.name || '')}" placeholder="예) 배드민턴, 클라이밍" maxlength="30"></div>
@@ -2232,7 +2297,7 @@ function refreshWorkout() {
   inp.placeholder = auto ? `약 ${fmt(auto)}` : '직접 적기';
   $('#wk-kcal-hint', sheet).innerHTML = w
     ? `비워 두면 몸무게 ${w}kg 기준으로 자동 계산해요 (약 ${fmt(auto)}kcal).`
-    : `<a href="#settings">설정에서 몸무게를 적으면</a> 자동으로 계산해요.`;
+    : `<a href="#settings/body">설정에서 몸무게를 적으면</a> 자동으로 계산해요.`;
 }
 
 function saveWorkout() {
@@ -2430,6 +2495,7 @@ function openProfiles() {
       <div class="add-row"><input id="pf-new" class="input" maxlength="12" placeholder="이름 (예: 해진, 민수)" enterkeyhint="done"><button type="button" class="btn" data-action="add-profile">추가</button></div>
     </div>
     <p class="hint">기록·예산·인스타 카드는 사람마다 따로예요. 동기화 토큰은 기기에 한 번만 넣으면 모든 사용자에게 쓰여요.</p>
+    <a class="btn block ghost" href="#settings">${svg(P.gear, 18)}설정</a>
   </div>`);
 }
 
@@ -2861,6 +2927,7 @@ document.addEventListener('click', async (e) => {
       return render();
     case 'goto-day':
       state.date = btn.dataset.date;
+      if (currentView() !== 'home') location.hash = '#home';
       return render();
     case 'month':
       state.month = T.addMonths(state.month, n);
