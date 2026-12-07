@@ -650,7 +650,9 @@ function dueLabel(date) {
 function todoItem(t, drag = false) {
   const bits = [PL.kindLabel(t.kind)];
   if (t.kind === 'prep' && Number(t.servings)) bits.push(`${Number(t.servings)}끼`);
-  if (t.date) bits.push(dueLabel(t.date));
+  const wl = PL.whenLabel(t.when);
+  if (t.date) bits.push(wl ? `${dueLabel(t.date)} ${wl}` : dueLabel(t.date));
+  else if (wl) bits.push(wl);
   const pg = PL.shopProgress(t);
   const isShop = t.kind === 'shop';
   const ps = t.kind === 'prep' && pg.total && !t.done ? PL.prepStock(t.items) : null;
@@ -713,7 +715,11 @@ function homeTodos() {
 const todoGroup = (key, label, items, drag = false) => {
   const drop = drag && PL.DROP_KEYS.includes(key);
   return `<details class="todo-group ${items.length ? '' : 'is-empty'}" data-fold="${key}" ${drop ? `data-drop="${key}"` : ''} ${isOpen(key) ? 'open' : ''}><summary><span>${label}</span><span class="cnt">${items.length}</span></summary>${
-    items.length ? `<ul class="list todos">${items.map((t) => todoItem(t, drag)).join('')}</ul>` : '<p class="drop-hint">여기에 놓으면 옮겨져요</p>'
+    items.length
+      ? (key === 'today' || key === 'tomorrow' ? PL.splitWhen(items) : [{ label: '', items }])
+          .map((s) => `${s.label ? `<p class="todo-when">${s.label}</p>` : ''}<ul class="list todos">${s.items.map((t) => todoItem(t, drag)).join('')}</ul>`)
+          .join('')
+      : '<p class="drop-hint">여기에 놓으면 옮겨져요</p>'
   }</details>`;
 };
 
@@ -756,6 +762,7 @@ function openTodo(id, preset = {}) {
   const d = F.d;
   d.items = Array.isArray(d.items) ? d.items : [];
   d.repeat = d.repeat || '';
+  d.when = d.when === 'am' || d.when === 'pm' ? d.when : '';
   openSheet(`
   <form class="sheet-form todo-form" data-form="todo" novalidate>
     <div class="sheet-h">
@@ -782,6 +789,7 @@ function openTodo(id, preset = {}) {
         </div>
         <input id="td-date" type="date" class="input" data-f="date" value="${esc(d.date || '')}" aria-label="날짜 직접 고르기">
       </div>
+      <div class="seg cols3 td-when" role="group" aria-label="아침·저녁">${PL.WHEN.map(([k, l]) => `<button type="button" class="chip" data-group="when" data-val="${k}">${l}</button>`).join('')}</div>
     </div>
     <div class="td-line" id="td-serv-f"><label for="td-serv">몇 끼 분량</label>
       <div class="serv-row">
@@ -938,6 +946,7 @@ function saveTodo() {
   if (!d.items.length) delete d.items;
   d.memo = (d.memo || '').trim();
   d.servings = d.kind === 'prep' ? Math.max(1, num(d.servings) || 1) : '';
+  if (d.when !== 'am' && d.when !== 'pm') delete d.when;
   const rp = PL.normalizeRepeat(d, T.today());
   d.repeat = rp.repeat;
   if (rp.days) d.days = rp.days;

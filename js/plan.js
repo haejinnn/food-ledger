@@ -2,7 +2,25 @@
 import { todos, TODO_KINDS } from './store.js';
 import { addDays, parse, pantry, openBatches, DOW as DOW_NAMES } from './stats.js';
 
-const byDate = (a, b) => (a.date || '9999') < (b.date || '9999') ? -1 : (a.date || '9999') > (b.date || '9999') ? 1 : (a.createdAt || 0) - (b.createdAt || 0);
+// 하루 안에서는 아침 → 언제든 → 저녁 순서
+export const WHEN = [['', '언제든'], ['am', '아침'], ['pm', '저녁']];
+const WHEN_RANK = { am: 0, '': 1, pm: 2 };
+const whenRank = (t) => WHEN_RANK[t.when || ''] ?? 1;
+export const whenLabel = (w) => (w === 'am' ? '아침' : w === 'pm' ? '저녁' : '');
+const byDate = (a, b) =>
+  (a.date || '9999') < (b.date || '9999') ? -1 : (a.date || '9999') > (b.date || '9999') ? 1 : whenRank(a) - whenRank(b) || (a.createdAt || 0) - (b.createdAt || 0);
+
+/** 하루 묶음을 아침 · 언제든 · 저녁으로 나눠요. 아침·저녁을 고른 일이 없으면 한 덩어리로 */
+export function splitWhen(items) {
+  if (!items.some((t) => t.when === 'am' || t.when === 'pm')) return [{ key: '', label: '', items }];
+  return [
+    ['am', '아침'],
+    ['', '언제든'],
+    ['pm', '저녁'],
+  ]
+    .map(([key, label]) => ({ key, label, items: items.filter((t) => (t.when === 'am' || t.when === 'pm' ? t.when : '') === key) }))
+    .filter((g) => g.items.length);
+}
 
 /** 이번 주 토요일 (오늘이 토·일이면 오늘 또는 다음 날이 아닌, 그 주말의 토요일) */
 export function weekendOf(today) {

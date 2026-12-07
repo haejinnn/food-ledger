@@ -316,3 +316,20 @@ test('반복 값 맞추기: 일곱 요일이면 매일, 요일이 없으면 날�
   assert.deepEqual(PL.normalizeRepeat({ repeat: 'weekly', days: [5, 1, 1, 9] }), { repeat: 'weekly', days: [1, 5] });
   assert.deepEqual(PL.normalizeRepeat({ repeat: 'monthly', days: [1] }), { repeat: '', days: undefined });
 });
+
+test('아침·저녁: 하루 안에서 아침 → 언제든 → 저녁 순서로, 고른 게 없으면 나누지 않아요', () => {
+  const list = [
+    { id: 'a', title: '저녁 설거지', date: TODAY, when: 'pm', createdAt: 1 },
+    { id: 'b', title: '언제든', date: TODAY, createdAt: 2 },
+    { id: 'c', title: '아침 약', date: TODAY, when: 'am', createdAt: 3 },
+    { id: 'd', title: '내일 아침', date: '2026-12-10', when: 'am', createdAt: 0 },
+  ];
+  const g = PL.todoGroups(TODAY, list);
+  const today = g.groups.find((x) => x.key === 'today').items;
+  assert.deepEqual(today.map((t) => t.id), ['c', 'b', 'a']);
+  assert.deepEqual(PL.splitWhen(today).map((s) => [s.label, s.items.map((t) => t.id)]), [['아침', ['c']], ['언제든', ['b']], ['저녁', ['a']]]);
+  assert.deepEqual(PL.splitWhen([list[1]]), [{ key: '', label: '', items: [list[1]] }]);
+  assert.equal(PL.whenLabel('am'), '아침');
+  // 반복하면 아침·저녁도 그대로 이어져요
+  assert.equal(PL.nextRepeat({ ...list[2], repeat: 'daily' }, TODAY).when, 'am');
+});
