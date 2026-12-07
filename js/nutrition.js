@@ -219,8 +219,9 @@ export function pace(w) {
   const km = Number(w.km);
   const min = Number(w.min);
   if (!km || !min || !['러닝', '걷기'].includes(w.kind)) return '';
-  const p = min / km;
-  return `${Math.floor(p)}'${String(Math.round((p % 1) * 60)).padStart(2, '0')}"/km`;
+  // 초까지 반올림한 뒤 분·초로 나눠요 (5분 59.9초가 5'60"이 되지 않게)
+  const sec = Math.round((min / km) * 60);
+  return `${Math.floor(sec / 60)}'${String(sec % 60).padStart(2, '0')}"/km`;
 }
 
 // ---- 하루 · 한 주 · 한 달 ----

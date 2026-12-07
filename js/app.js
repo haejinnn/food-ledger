@@ -103,21 +103,21 @@ function removeWithUndo(kind, id, msg, after) {
   const orig = S.getData()[kind].find((r) => r.id === id && !r.deleted);
   if (!orig) return;
   const copy = structuredClone(orig);
+  const photo = kind === 'meals' && copy.photo ? copy.photo : null;
+  if (photo) S.holdPhoto(photo); // 되돌릴 수 있는 동안은 사진을 남겨 둬요
   S.remove(kind, id);
   if (after) after();
   undoToast(
     msg,
     () => {
+      if (photo) S.releasePhoto(photo, false);
       S.upsert(kind, copy);
       if (kind === 'meals' && copy.batchId) settleBatch(copy.batchId);
       toast('되돌렸어요');
     },
     () => {
-      // 되돌릴 수 없게 된 뒤에야 사진을 지워요
-      if (kind === 'meals' && copy.photo && !S.meals().some((m) => m.photo === copy.photo)) {
-        S.discardPhoto(copy.photo);
-        Sync.schedule();
-      }
+      // 되돌릴 수 없게 된 뒤에야 사진을 지워요 (다른 끼니가 쓰고 있으면 남겨요)
+      if (photo) S.releasePhoto(photo, true).then(() => Sync.schedule());
     },
   );
 }
@@ -184,6 +184,7 @@ function render() {
   hydrate(view);
   if (v === 'card') paintCard();
   if (v === 'search' && !state.q) $('#search-q')?.focus();
+  if (v === 'settings') refreshQuota();
 }
 
 const stepper = (action, label, prevLabel, nextLabel, nextDisabled) => `
@@ -1070,21 +1071,26 @@ function renderSettings() {
   <section class="card form-card">
     <h2 class="h-sm">데이터</h2>
     <p class="hint">${esc(S.activeProfile().name)}: 끼니 ${S.meals().length}개 · 구매 ${S.purchases().length}개 저장됨</p>
-    ${storageNote()}
+    <div id="storage-note">${storageNote()}</div>
     <button class="btn block danger" data-action="wipe">${esc(S.activeProfile().name)}의 모든 기록 삭제</button>
   </section>`;
 }
 
-// 이 기기 저장 공간 상태: 기록 크기, 브라우저가 지우지 않게 보호됐는지, 저장 실패 여부
-const STORAGE_LIMIT = 5 * 1024 * 1024; // localStorage는 브라우저마다 대략 5MB
+// 이 기기 저장 공간 상태: 기록 크기, 남은 공간, 브라우저가 지우지 않게 보호됐는지, 저장 실패 여부
+const LOCAL_LIMIT = 5 * 1024 * 1024; // localStorage에 저장할 때의 대략적인 한도
 let persisted = null;
+let quota = null; // { usage, quota } (지원하는 브라우저만)
+const bytesText = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))}KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${(n / 1024 ** 3).toFixed(1)}GB`);
 function storageNote() {
-  const used = S.localBytes();
-  const pct = Math.min(100, Math.round((used / STORAGE_LIMIT) * 100));
-  const size = used < 1024 * 1024 ? `${Math.max(1, Math.round(used / 1024))}KB` : `${(used / 1024 / 1024).toFixed(1)}MB`;
+  const used = S.dataBytes();
+  const local = S.storageMode() === 'local';
+  const limit = local ? LOCAL_LIMIT : quota && quota.quota;
+  const usage = local ? used : quota ? quota.usage : 0;
+  const pct = limit ? Math.min(100, Math.round((usage / limit) * 100)) : null;
+  const where = local ? '브라우저 기본 저장소(5MB 안팎)에 저장 중' : `사진 포함 ${bytesText(usage)} 사용${limit ? ` · 남은 공간 약 ${bytesText(Math.max(0, limit - usage))}` : ''}`;
   const warn = S.storageFull()
     ? '<p class="hint danger-text"><b>저장 공간이 가득 차 최근 기록이 이 기기에 저장되지 않았어요.</b> 백업 파일을 저장하고, 동기화를 켜 두세요.</p>'
-    : pct >= 70
+    : pct !== null && pct >= 80
       ? '<p class="hint danger-text">저장 공간이 거의 찼어요. 백업 파일을 저장해 두세요.</p>'
       : '';
   const keep =
@@ -1093,18 +1099,31 @@ function storageNote() {
       : persisted === false
         ? '브라우저가 공간이 부족할 때 기록을 지울 수 있어요. 홈 화면에 추가해 쓰거나 백업·동기화를 켜 두세요.'
         : '';
-  return `<p class="hint">이 기기 기록 크기 약 ${size} (한도의 ${pct}%)${keep ? ` · ${keep}` : ''}</p>${warn}`;
+  return `<p class="hint">기록 약 ${bytesText(used)} · ${where}${keep ? `<br>${keep}` : ''}</p>${warn}`;
 }
 
-// 브라우저에 "이 앱 데이터는 지우지 말아 달라"고 요청합니다 (지원하는 브라우저만)
+// 브라우저에 "이 앱 데이터는 지우지 말아 달라"고 요청하고, 남은 공간을 알아 둡니다 (지원하는 브라우저만)
 async function requestPersist() {
   try {
-    if (!navigator.storage || !navigator.storage.persist) return;
-    persisted = (await navigator.storage.persisted()) || (await navigator.storage.persist());
+    if (navigator.storage && navigator.storage.persist) persisted = (await navigator.storage.persisted()) || (await navigator.storage.persist());
   } catch {
     persisted = null;
   }
-  if (currentView() === 'settings') render();
+  await refreshQuota();
+}
+async function refreshQuota() {
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      quota = e && e.quota ? { usage: e.usage || 0, quota: e.quota } : null;
+    }
+  } catch {
+    quota = null;
+  }
+  if (currentView() === 'settings') {
+    const box = $('#storage-note');
+    if (box) box.innerHTML = storageNote();
+  }
 }
 
 function csv(rows) {
@@ -2654,7 +2673,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 render();
-Sync.sync().catch(() => {});
+S.sweepPendingPhotos().finally(() => Sync.sync().catch(() => {}));
 requestPersist();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

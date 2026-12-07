@@ -1,4 +1,7 @@
-// 기록 저장소: 기록(JSON)은 localStorage, 사진은 IndexedDB에 저장합니다.
+// 기록 저장소: 기록과 사진은 IndexedDB에, 사용자 목록과 이 기기 설정은 localStorage에 저장합니다.
+// 기록은 앱을 열 때 모두 메모리로 읽어 두고, 고칠 때마다 IndexedDB에 저장해요.
+// (예전에는 기록도 localStorage에 있었어요. 처음 열 때 옮기고, 예전 것은 비상용으로 그대로 둬요.)
+// IndexedDB를 쓸 수 없는 브라우저에서는 예전처럼 localStorage에 저장합니다.
 // 삭제는 "삭제 표시(tombstone)"로 남겨서 다른 기기와 동기화할 때도 지워지게 합니다.
 
 const SETTINGS_KEY = 'fl.settings.v1';
@@ -36,7 +39,7 @@ function read(key, fallback) {
   }
 }
 
-// 저장 공간(보통 5MB 안팎)이 가득 차면 저장이 실패해요. 앱이 멈추지 않게 false를 돌려주고, 알릴 수 있게 표시해 둡니다.
+// localStorage는 5MB 안팎이라 가득 차면 저장이 실패해요. 앱이 멈추지 않게 false를 돌려줍니다.
 function write(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
@@ -50,15 +53,87 @@ function write(key, value) {
 let dataWriteFailed = false;
 export const storageFull = () => dataWriteFailed;
 
-/** 이 기기 브라우저에 기록이 차지하는 대략적인 크기(바이트) */
-export function localBytes() {
-  let n = 0;
+// ---- 기록 보관함 (IndexedDB) ----
+// 사진과 다른 데이터베이스를 써요. 같은 데이터베이스의 버전을 올리면, 예전 버전 앱이 열린 탭이 있을 때 열리지 않거든요.
+const RECORDS_DB = 'food-ledger-records';
+let recDb = null; // 열려 있으면 기록을 여기에 저장
+const cache = new Map(); // 사용자 id → 기록
+
+function openRecords() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(RECORDS_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('records');
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close(); // 나중에 새 버전이 열리려 하면 비켜 줘요
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('blocked'));
+  });
+}
+
+function recTx(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = recDb.transaction('records', mode);
+    const r = fn(t.objectStore('records'));
+    t.oncomplete = () => resolve(r && 'result' in r ? r.result : undefined);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('abort'));
+  });
+}
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+/** 앱을 열 때 모든 사용자의 기록을 읽어 둡니다. 예전 localStorage 기록은 처음 한 번 옮겨요. */
+async function loadAll(ids) {
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('fl.')) n += (k.length + (localStorage.getItem(k) || '').length) * 2;
+    if (typeof indexedDB === 'undefined') throw new Error('no indexedDB');
+    recDb = await withTimeout(openRecords(), 4000);
+    for (const id of ids) {
+      let d = await recTx('readonly', (st) => st.get(dataKey(id)));
+      if (d === undefined) {
+        const old = read(dataKey(id), null);
+        if (old) {
+          d = old;
+          await recTx('readwrite', (st) => st.put(old, dataKey(id)));
+        }
+      }
+      cache.set(id, normalize(d));
     }
-  } catch {}
+  } catch {
+    recDb = null; // IndexedDB를 못 쓰면 예전처럼 localStorage에서 읽고 써요
+    cache.clear();
+  }
+}
+
+/** 그 사용자의 기록 (메모리에 없으면 비어 있는 기록) */
+function loadCached(id) {
+  if (!cache.has(id)) cache.set(id, normalize(recDb ? null : read(dataKey(id), null)));
+  return cache.get(id);
+}
+
+/** 기록을 보관합니다. 저장했으면 true */
+function persist(id, d) {
+  if (!recDb) return Promise.resolve(write(dataKey(id), d));
+  try {
+    // put은 부르는 순간 값을 복사하므로, 그 뒤에 기록을 고쳐도 섞이지 않아요
+    return recTx('readwrite', (st) => st.put(d, dataKey(id))).then(
+      () => true,
+      () => false,
+    );
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+/** 기록을 어디에 저장하고 있는지: 'idb' 또는 'local' */
+export const storageMode = () => (recDb ? 'idb' : 'local');
+
+/** 이 기기에 저장된 기록의 대략적인 크기(바이트) */
+export function dataBytes() {
+  let n = 0;
+  for (const d of cache.values()) n += JSON.stringify(d).length * 2;
   return n;
 }
 
@@ -122,7 +197,11 @@ export function removeProfile(id) {
   p.deleted = true;
   p.updatedAt = Date.now();
   saveProfiles();
-  localStorage.removeItem(dataKey(id));
+  cache.delete(id);
+  try {
+    localStorage.removeItem(dataKey(id));
+  } catch {}
+  if (recDb) recTx('readwrite', (st) => st.delete(dataKey(id))).catch(() => {});
   listeners.forEach((fn) => fn('profiles'));
 }
 
@@ -130,7 +209,7 @@ export function switchProfile(id) {
   if (!profiles().some((x) => x.id === id) || id === prof.active) return false;
   prof.active = id;
   saveProfiles();
-  data = normalize(read(dataKey(id), null));
+  data = loadCached(id);
   listeners.forEach((fn) => fn('switch'));
   return true;
 }
@@ -154,7 +233,7 @@ export function mergeProfiles(remote) {
   if (!profiles().some((x) => x.id === prof.active)) {
     // 지금 쓰던 사용자가 다른 기기에서 빠졌으면 처음 사용자로 돌아가요
     prof.active = 'main';
-    data = normalize(read(dataKey('main'), null));
+    data = loadCached('main');
     switched = true;
   }
   if (changed) {
@@ -164,19 +243,27 @@ export function mergeProfiles(remote) {
   return changed;
 }
 
-let data = normalize(read(dataKey(prof.active), null));
+await loadAll(prof.list.filter((x) => !x.deleted).map((x) => x.id));
+let data = loadCached(prof.active);
 const listeners = new Set();
 
 export function onChange(fn) {
   listeners.add(fn);
 }
 
+/** 마지막 저장이 끝날 때까지 기다립니다 (테스트·사용자 바꾸기 전) */
+let lastSave = Promise.resolve();
+export const saved = () => lastSave;
+
 function save(reason = 'local') {
-  const ok = write(dataKey(prof.active), data);
-  dataWriteFailed = !ok;
+  cache.set(prof.active, data);
+  const p = persist(prof.active, data).then((ok) => {
+    dataWriteFailed = !ok;
+    // 화면에는 그대로 보이지만 이 기기에 남지 않았어요. 앱에서 알리고, 동기화가 켜져 있으면 저장소에는 올라가요.
+    if (!ok) listeners.forEach((fn) => fn('storage-full'));
+  });
+  lastSave = lastSave.then(() => p);
   listeners.forEach((fn) => fn(reason));
-  // 화면에는 그대로 보이지만 이 기기에 남지 않았어요. 앱에서 알리고, 동기화가 켜져 있으면 저장소에는 올라가요.
-  if (!ok) listeners.forEach((fn) => fn('storage-full'));
 }
 
 export function uid() {
@@ -243,26 +330,26 @@ export function merge(incoming, reason = 'sync') {
 // 다른 사용자의 기록을 잠깐 꺼내 계산할 때 (리포트의 '우리 집 전체')
 export function peek(id, fn) {
   if (id === prof.active) return fn();
-  const saved = data;
-  data = normalize(read(dataKey(id), null));
+  const keep = data;
+  data = loadCached(id);
   try {
     return fn();
   } finally {
-    data = saved;
+    data = keep;
   }
 }
 
 // 다른 사용자의 기록을 저장소에서 받아 이 기기에 합쳐 둡니다 (올리지는 않아요)
 export function mergeInto(id, incoming) {
   if (id === prof.active) return merge(incoming);
-  const saved = data;
-  data = normalize(read(dataKey(id), null));
+  const keep = data;
+  data = loadCached(id);
   try {
     const changed = mergeCore(incoming);
-    if (changed) write(dataKey(id), data);
+    if (changed) persist(id, data);
     return changed;
   } finally {
-    data = saved;
+    data = keep;
   }
 }
 
@@ -346,6 +433,27 @@ export function discardPhoto(id, pid = prof.active) {
   const trash = (getSettings().photoTrash || []).filter((x) => !(x.id === id && x.pid === pid));
   setSettings({ photoTrash: [...trash, { pid, id }] });
   return deletePhoto(id);
+}
+
+// 지운 끼니의 사진은 '되돌리기'를 누를 수 있는 동안 남겨 둡니다.
+// 그 사이 앱을 닫아도 다음에 열 때 정리하도록 적어 둬요.
+const pendingOf = () => (getSettings().photoPending || []).filter((x) => x && x.id);
+export function holdPhoto(id, pid = prof.active) {
+  if (!id) return;
+  setSettings({ photoPending: [...pendingOf().filter((x) => !(x.id === id && x.pid === pid)), { pid, id }] });
+}
+/** 붙잡아 둔 사진을 놓아줍니다. discard면 아무 끼니도 쓰지 않을 때 지워요 */
+export function releasePhoto(id, discard, pid = prof.active) {
+  setSettings({ photoPending: pendingOf().filter((x) => !(x.id === id && x.pid === pid)) });
+  if (discard && !peek(pid, () => meals().some((m) => m.photo === id))) return discardPhoto(id, pid);
+  return Promise.resolve();
+}
+/** 앱을 열 때: 지난번에 정리하지 못한 사진을 정리합니다 */
+export async function sweepPendingPhotos() {
+  for (const x of pendingOf()) {
+    const exists = !x.pid || x.pid === 'main' || prof.list.some((p) => p.id === x.pid && !p.deleted);
+    await releasePhoto(x.id, true, exists ? x.pid : prof.active);
+  }
 }
 
 // 사진은 긴 변 1080px JPEG로 줄여서 저장합니다 (용량 절약 + 동기화 속도).

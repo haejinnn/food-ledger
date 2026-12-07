@@ -1,0 +1,128 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { freshUser, meal, purchase } from './helpers.js';
+import * as S from '../js/store.js';
+import * as T from '../js/stats.js';
+
+test('날짜 계산: 달·해 넘기기, 월요일 시작 주, 윤년', () => {
+  assert.equal(T.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(T.addDays('2026-03-01', -1), '2026-02-28');
+  assert.equal(T.weekStart('2026-12-06'), '2026-11-30'); // 일요일 → 그 주 월요일
+  assert.equal(T.weekStart('2026-12-07'), '2026-12-07'); // 월요일은 그대로
+  assert.equal(T.addMonths('2026-12', 1), '2027-01');
+  assert.equal(T.addMonths('2026-01', -1), '2025-12');
+  assert.equal(T.daysInMonth('2028-02'), 29);
+  assert.equal(T.daysInMonth('2026-02'), 28);
+  assert.equal(T.dayLabel('2026-12-07'), '12월 7일 월요일');
+});
+
+test('용량 글자 해석', () => {
+  assert.deepEqual(T.parseSize('500g'), { kind: 'g', amount: 500 });
+  assert.deepEqual(T.parseSize('1.5kg'), { kind: 'g', amount: 1500 });
+  assert.deepEqual(T.parseSize('1L×2'), { kind: 'ml', amount: 2000 });
+  assert.deepEqual(T.parseSize('200ml x 3'), { kind: 'ml', amount: 600 });
+  assert.deepEqual(T.parseSize('30구'), { kind: 'ea', amount: 30, unit: '개' });
+  assert.deepEqual(T.parseSize('6입'), { kind: 'ea', amount: 6, unit: '개' });
+  assert.deepEqual(T.parseSize('2봉'), { kind: 'ea', amount: 2, unit: '봉' });
+  assert.equal(T.parseSize(''), null);
+  assert.equal(T.parseSize('한 봉지'), null);
+});
+
+test('단가와 재료 원가', () => {
+  assert.equal(T.unitPrice(3990, '500g'), '100g당 ₩798');
+  assert.equal(T.unitPrice(8900, '30구'), '개당 ₩297');
+  assert.equal(T.unitPrice(0, '500g'), '');
+  // 쓴 양을 적으면 단가로, 아니면 산 가격 × 비율
+  assert.equal(T.ingCost({ price: 8900, size: '30구', used: 3 }), 890);
+  assert.equal(T.ingCost({ price: 3000, portion: 1 / 3 }), 1000);
+  assert.equal(T.ingCost({ price: 3000 }), 3000);
+});
+
+test('월 지출: 집밥은 빼고, 배달·외식·구매는 분류별로 더해요', () => {
+  freshUser();
+  meal({ type: 'home', cost: 2000 });
+  meal({ type: 'delivery', cost: 18000 });
+  meal({ type: 'cafe', cost: 4500 });
+  meal({ type: 'dineout', cost: 0 }); // 금액 없음 → 빠짐
+  meal({ type: 'delivery', cost: 9999, date: '2026-11-30' }); // 다른 달
+  purchase({ amount: 30000 });
+  purchase({ category: '없는분류', amount: 1000 });
+  const gone = purchase({ amount: 50000 });
+  S.remove('purchases', gone.id);
+  const sp = T.monthSpending('2026-12');
+  assert.equal(sp.total, 18000 + 4500 + 30000 + 1000);
+  assert.equal(sp.count, 4);
+  assert.equal(sp.byCat.delivery, 18000);
+  assert.equal(sp.byCat.cafe, 4500);
+  assert.equal(sp.byCat.grocery, 30000);
+  assert.equal(sp.byCat.etc, 1000);
+});
+
+test('주별 지출: 1일부터, 그다음은 월요일마다 끊어요', () => {
+  freshUser();
+  meal({ type: 'delivery', cost: 10000, date: '2026-12-06' }); // 1주(1~6일)
+  meal({ type: 'delivery', cost: 7000, date: '2026-12-07' }); // 2주 시작
+  const w = T.weeklySpending('2026-12');
+  assert.deepEqual(
+    w.map((x) => [x.start, x.end, x.total]),
+    [
+      ['2026-12-01', '2026-12-06', 10000],
+      ['2026-12-07', '2026-12-13', 7000],
+      ['2026-12-14', '2026-12-20', 0],
+      ['2026-12-21', '2026-12-27', 0],
+      ['2026-12-28', '2026-12-31', 0],
+    ],
+  );
+});
+
+test('끼니 통계: 평균, 집밥 비율, 가장 싼·비싼 끼니', () => {
+  const list = [
+    { type: 'home', cost: 2000 },
+    { type: 'home', cost: 4000 },
+    { type: 'delivery', cost: 18000 },
+    { type: 'cafe', cost: 0 },
+  ];
+  const s = T.mealStats(list);
+  assert.equal(s.count, 4);
+  assert.equal(s.avg, 6000);
+  assert.equal(s.homeAvg, 3000);
+  assert.equal(s.homeRatio, 0.5);
+  assert.equal(s.deliveryAvg, 18000);
+  assert.equal(s.cheapest.cost, 2000);
+  assert.equal(s.priciest.cost, 18000);
+  assert.equal(T.mealStats([]).avg, 0);
+});
+
+test('대량 조리: 열려 있으면 계획한 끼니 수로, 끝나면 실제로 먹은 수로 나눠요', () => {
+  freshUser();
+  const b = S.upsert('batches', { date: T.today(), menu: '카레', cost: 12000, servings: 4, closed: false });
+  meal({ batchId: b.id });
+  let info = T.batchInfo(S.getBatch(b.id));
+  assert.equal(info.per, 3000);
+  assert.equal(info.left, 3);
+  meal({ batchId: b.id });
+  info = T.batchInfo({ ...S.getBatch(b.id), closed: 'discard' });
+  assert.equal(info.per, 6000); // 두 끼만 먹고 버림
+  assert.equal(info.left, 0);
+});
+
+test('냉장고: 장본 양에서 그 뒤 집밥에 쓴 양을 빼요', () => {
+  freshUser();
+  purchase({ date: '2026-12-01', items: [{ name: '계란', size: '30구', price: 8900 }] });
+  meal({ date: '2026-12-02', type: 'home', ingredients: [{ name: '계란', size: '30구', used: 4, price: 8900 }] });
+  meal({ date: '2026-11-25', type: 'home', ingredients: [{ name: '계란', size: '30구', used: 10, price: 8900 }] }); // 사기 전 → 안 빠짐
+  const lot = T.pantry().find((l) => l.name === '계란');
+  assert.equal(lot.left, 26);
+  assert.equal(T.amountText(lot.left, lot.kind, lot.unit), '26개');
+});
+
+test('가격 비교: 같은 품목을 단가로 비교해 가장 싼 곳을 찾아요', () => {
+  freshUser();
+  purchase({ date: '2026-12-01', store: '마트', items: [{ name: '우유', size: '1L', price: 2900 }] });
+  purchase({ date: '2026-12-02', store: '쿠팡', items: [{ name: '우유', size: '900ml×2', price: 4500 }] });
+  const milk = T.priceBook().find((x) => x.name === '우유');
+  assert.equal(milk.count, 2);
+  assert.equal(milk.min.store, '쿠팡');
+  assert.equal(milk.unit, '100ml');
+  assert.deepEqual(milk.stores.map((s) => s.store), ['쿠팡', '마트']);
+});
