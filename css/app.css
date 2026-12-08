@@ -956,3 +956,11 @@ legend.legend-row { display: flex; align-items: center; justify-content: space-b
 .slot-empty { display: flex; align-items: center; gap: 6px; width: 100%; padding: 12px 14px; border: 1px dashed var(--line); border-left: 4px solid var(--wbg); border-radius: var(--r-lg); background: transparent; color: var(--muted); font-size: var(--t-sm); cursor: pointer; text-align: left; }
 .slot-empty:active { background: #FAF8F4; }
 .item .meta .mtime { color: var(--ink); font-weight: 600; }
+
+/* 빈 끼니 칸에서 바로 기록: 냉장고 음식 · 자주 먹은 메뉴 */
+.slot-pick { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 4px; border: 1px dashed var(--line); border-left: 4px solid var(--wbg); border-radius: var(--r-lg); }
+.slot-pick .slot-lbl { margin: 0; font-size: var(--t-xs); color: var(--muted); }
+.slot-pick .chips { gap: 6px; margin-bottom: 4px; }
+.slot-pick .pill { display: inline-flex; align-items: center; gap: 4px; }
+.slot-pick .pill.warn { background: #FFF1D6; border-color: #EBB65A; color: #7A4A00; }
+.slot-pick .slot-empty { border: 0; padding: 6px 0 8px; border-radius: 0; }

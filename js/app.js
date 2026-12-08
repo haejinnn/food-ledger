@@ -343,15 +343,51 @@ function homeHeader(c, title) {
   </header>`;
 }
 // 아침 · 점심 · 저녁(· 간식)으로 나눠요. 오늘은 아직 안 먹은 끼니도 자리를 보여 주고, 누르면 그 끼니로 기록해요.
+const MAIN_SLOTS = ['아침', '점심', '저녁'];
+// 지금 시각에 해당하는 큰 끼니 자리 (간식 시간이면 다음 끼니, 밤이면 저녁)
+function slotNow() {
+  const [h, m] = DS.nowTime().split(':').map(Number);
+  const t = h * 60 + m;
+  return t >= 5 * 60 && t < 10 * 60 + 30 ? 0 : t >= 5 * 60 && t < 14 * 60 + 30 ? 1 : 2;
+}
+// 빈 끼니 칸에서 바로 기록: 만들어 둔 음식(오래된 것 먼저) · 그 끼니에 자주 먹은 메뉴
+function slotPicks(meal) {
+  const bs = T.openBatches()
+    .filter((b) => b.info.left > 0)
+    .sort((a, b) => Number(b.info.old) - Number(a.info.old) || (a.date < b.date ? -1 : 1))
+    .slice(0, 4);
+  const favs = T.slotFavorites(S.meals(), meal, { today: T.today() });
+  state.slotFav = favs;
+  if (!bs.length && !favs.length) return '';
+  const bChips = bs
+    .map((b) => {
+      const label = b.info.old ? `${b.menu} · ${b.info.age}일째 · ${b.info.left}끼` : `${b.menu} · ${b.info.left}끼`;
+      return `<button type="button" class="pill sm ${b.info.old ? 'warn' : ''}" data-action="slot-batch" data-id="${esc(b.id)}" data-meal="${meal}" aria-label="${esc(b.menu)} 한 끼를 ${meal}으로 바로 기록">${b.info.old ? svg(P.clock, 13, 2.2) : ''}${esc(label)}</button>`;
+    })
+    .join('');
+  const fChips = favs
+    .map((m, i) => `<button type="button" class="pill sm" data-action="slot-fav" data-i="${i}" data-meal="${meal}" aria-label="${esc(m.menu)}를 ${meal}으로 바로 기록">${esc(m.menu)} <small>${m.count}번</small></button>`)
+    .join('');
+  return `${bs.length ? `<p class="slot-lbl">냉장고에 있어요 · 누르면 바로 기록</p><div class="chips">${bChips}</div>` : ''}${
+    favs.length ? `<p class="slot-lbl">${meal}에 자주 먹었어요</p><div class="chips">${fChips}</div>` : ''
+  }`;
+}
 function homeMealSlots(c) {
   const slots = T.mealSlots(c.list, { always: c.isToday || c.list.length ? ['아침', '점심', '저녁'] : [] });
+  // 칩은 지금(또는 그다음) 비어 있는 끼니 한 칸에만 보여 줘서 화면이 길어지지 않게 해요
+  const pos = slotNow();
+  const pickMeal = c.isToday ? slots.find((g) => !g.items.length && MAIN_SLOTS.indexOf(g.meal) >= pos)?.meal : null;
   return `<div class="meal-slots">${slots
     .map((g) => {
       const sum = g.items.length ? `<span class="slot-sum num">${g.kcal ? `${fmt(g.kcal)}kcal · ` : ''}${won(g.cost)}</span>` : '';
       const head = `<p class="slot-h"><span class="wpill">${svg(P[SLOT_ICON[g.meal]], 13, 2.2)}${g.meal}</span>${sum}</p>`;
+      const picks = g.meal === pickMeal ? slotPicks(g.meal) : '';
+      const add = `<button type="button" class="slot-empty" data-action="add-meal" data-meal="${g.meal}">${svg(P.plus, 14, 2.2)}${picks ? '직접 기록하기' : `${g.meal} 기록하기`}</button>`;
       const body = g.items.length
         ? `<ul class="list">${g.items.map((m) => mealItem(m, { slot: true })).join('')}</ul>`
-        : `<button type="button" class="slot-empty" data-action="add-meal" data-meal="${g.meal}">${svg(P.plus, 14, 2.2)}${g.meal} 기록하기</button>`;
+        : picks
+          ? `<div class="slot-pick">${picks}${add}</div>`
+          : add;
       return `<div class="meal-slot slot-${g.meal}">${head}${body}</div>`;
     })
     .join('')}</div>`;
@@ -3993,27 +4029,60 @@ document.addEventListener('click', async (e) => {
       applyDesign();
       render();
       return toast(`${(DS.DESIGNS.find(([k]) => k === btn.dataset.val) || DS.DESIGNS[0])[1]}(으)로 바꿨어요`);
-    case 'quick-meal': {
-      // 빠른 기록: 자주 먹은 끼니를 오늘 지금 시각으로 바로 저장해요 (되돌리기 가능)
-      const src = (state.quick || [])[Number(btn.dataset.i)];
-      if (!src) return;
+    case 'slot-batch': {
+      // 빈 끼니 칸에서 만들어 둔 음식 한 끼를 바로 기록해요 (되돌리기 가능)
+      const b = S.getBatch(btn.dataset.id);
+      if (!b || b.closed) return;
+      const meal = btn.dataset.meal;
+      const now = DS.nowTime();
       const d = {
-        date: state.date,
-        meal: guessMeal(),
-        type: src.type,
-        menu: src.menu,
-        cost: Number(src.cost) || 0,
-        ingredients: src.type === 'home' ? structuredClone(src.ingredients || []) : [],
-        dishes: structuredClone(src.dishes || []),
-        ...(src.nutrManual ? { nutrManual: { ...src.nutrManual } } : {}),
-        ...(state.date === T.today() ? { time: DS.nowTime() } : {}),
+        date: T.today(),
+        meal,
+        ...(T.mealFromTime(now) === meal ? { time: now } : {}),
+        type: 'home',
+        menu: b.menu,
+        batchId: b.id,
+        ingredients: [],
+        cost: Math.round(T.batchInfo(b).per),
         rating: 0,
         memo: '',
       };
       const nr = N.mealNutr(d);
       if (nr.n) Object.assign(d, { nutr: nr.n, nutrSrc: nr.src });
       const saved = S.upsert('meals', d);
-      return undoToast(`'${src.menu}'을(를) 기록했어요`, () => {
+      settleBatch(b.id);
+      const left = T.batchInfo(S.getBatch(b.id)).left;
+      return undoToast(`${meal}: '${b.menu}' 한 끼 기록 · ${left ? `남은 ${left}끼` : '다 먹었어요'}`, () => {
+        S.remove('meals', saved.id);
+        settleBatch(b.id);
+        toast('되돌렸어요');
+      });
+    }
+    case 'slot-fav':
+    case 'quick-meal': {
+      // 빠른 기록: 자주 먹은 끼니를 바로 저장해요 (되돌리기 가능). 빈 끼니 칸에서 누르면 그 끼니로.
+      const fromSlot = a === 'slot-fav';
+      const src = ((fromSlot ? state.slotFav : state.quick) || [])[Number(btn.dataset.i)];
+      if (!src) return;
+      const meal = fromSlot ? btn.dataset.meal : guessMeal();
+      const now = DS.nowTime();
+      const d = {
+        date: fromSlot ? T.today() : state.date,
+        meal,
+        type: src.type,
+        menu: src.menu,
+        cost: Number(src.cost) || 0,
+        ingredients: src.type === 'home' ? structuredClone(src.ingredients || []) : [],
+        dishes: structuredClone(src.dishes || []),
+        ...(src.nutrManual ? { nutrManual: { ...src.nutrManual } } : {}),
+        ...((fromSlot ? T.mealFromTime(now) === meal : state.date === T.today()) ? { time: now } : {}),
+        rating: 0,
+        memo: '',
+      };
+      const nr = N.mealNutr(d);
+      if (nr.n) Object.assign(d, { nutr: nr.n, nutrSrc: nr.src });
+      const saved = S.upsert('meals', d);
+      return undoToast(`${fromSlot ? `${meal}: ` : ''}'${src.menu}'을(를) 기록했어요`, () => {
         S.remove('meals', saved.id);
         toast('되돌렸어요');
       });

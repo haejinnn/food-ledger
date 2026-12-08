@@ -97,6 +97,28 @@ export function mealSlots(list, { always = [] } = {}) {
   }).filter((g) => g.items.length || always.includes(g.meal));
 }
 
+/**
+ * 그 끼니(아침·점심·저녁·간식)에 자주 먹은 메뉴: 최근 days일 동안 limit번 이상, 많이 먹은 순(같으면 최근 순).
+ * 메뉴와 종류가 같으면 하나로 보고, 만들어 둔 음식으로 먹은 끼니는 빼요. 가장 최근 기록에 count를 붙여 돌려줘요.
+ */
+export function slotFavorites(all, meal, { today: t, days = 60, min = 2, limit = 3 } = {}) {
+  const from = addDays(t, -days);
+  const groups = new Map();
+  for (const m of all) {
+    if (m.deleted || m.batchId || m.meal !== meal || !(m.menu || '').trim() || m.date < from || m.date > t) continue;
+    const key = `${m.menu.trim()}|${m.type}`;
+    const g = groups.get(key) || { n: 0, last: null };
+    g.n++;
+    if (!g.last || m.date > g.last.date || (m.date === g.last.date && (m.createdAt || 0) > (g.last.createdAt || 0))) g.last = m;
+    groups.set(key, g);
+  }
+  return [...groups.values()]
+    .filter((g) => g.n >= min)
+    .sort((a, b) => b.n - a.n || (a.last.date < b.last.date ? 1 : -1))
+    .slice(0, limit)
+    .map((g) => ({ ...g.last, count: g.n }));
+}
+
 export function mealsIn(month) {
   return meals().filter((m) => (m.date || '').startsWith(month));
 }
