@@ -252,3 +252,37 @@ test('만들어 둔 음식 정렬: 오래된 순 · 최근 순 · 이름순 · �
   assert.equal(ids('?'), 'bca');
   assert.equal(bs[0].id, 'a'); // 원래 목록은 그대로
 });
+
+test('먹은 시간으로 끼니 짐작', () => {
+  assert.equal(T.mealFromTime('07:40'), '아침');
+  assert.equal(T.mealFromTime('10:29'), '아침');
+  assert.equal(T.mealFromTime('12:10'), '점심');
+  assert.equal(T.mealFromTime('15:30'), '간식');
+  assert.equal(T.mealFromTime('19:00'), '저녁');
+  assert.equal(T.mealFromTime('23:10'), '간식');
+  assert.equal(T.mealFromTime('02:00'), '간식');
+  assert.equal(T.mealFromTime(''), '');
+  assert.equal(T.mealFromTime('7시'), '');
+});
+
+test('하루 끼니를 아침·점심·저녁·간식으로 묶고 먹은 시간 순으로', () => {
+  const list = [
+    { id: 'a', meal: '점심', time: '13:00', cost: 8000, nutr: { kcal: 600 } },
+    { id: 'b', meal: '점심', time: '12:10', cost: 0 },
+    { id: 'c', meal: '저녁', createdAt: 2, cost: 5000 },
+    { id: 'd', meal: '저녁', createdAt: 1, cost: 0, nutr: { kcal: 300.4 } },
+    { id: 'e', meal: '야식', time: '23:00', cost: 3000 },
+  ];
+  const g = T.mealSlots(list);
+  assert.deepEqual(g.map((x) => x.meal), ['점심', '저녁', '간식']);
+  assert.deepEqual(g[0].items.map((m) => m.id), ['b', 'a']);
+  assert.deepEqual(g[1].items.map((m) => m.id), ['d', 'c']);
+  assert.equal(g[0].cost, 8000);
+  assert.equal(g[1].kcal, 300);
+  // 오늘은 비어 있는 아침도 자리를 만들어요
+  const t = T.mealSlots(list, { always: ['아침', '점심', '저녁'] });
+  assert.deepEqual(t.map((x) => [x.meal, x.items.length]), [['아침', 0], ['점심', 2], ['저녁', 2], ['간식', 1]]);
+  assert.equal(T.mealClock({ time: '08:05' }), '08:05');
+  assert.equal(T.mealClock({ time: '' }), '');
+  assert.equal(T.mealClock({}), '');
+});

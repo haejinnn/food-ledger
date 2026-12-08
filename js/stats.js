@@ -60,6 +60,43 @@ export function mealsOn(date) {
     .sort((a, b) => mealOrder(a) - mealOrder(b) || (a.createdAt || 0) - (b.createdAt || 0));
 }
 
+/** 먹은 시간(HH:MM)으로 끼니 짐작: 10:30 전 아침 · 14:30 전 점심 · 17:00 전 간식 · 21:00 전 저녁 · 그 밖은 간식 */
+export function mealFromTime(hm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hm || '');
+  if (!m) return '';
+  const t = Number(m[1]) * 60 + Number(m[2]);
+  if (t < 5 * 60) return '간식';
+  if (t < 10 * 60 + 30) return '아침';
+  if (t < 14 * 60 + 30) return '점심';
+  if (t < 17 * 60) return '간식';
+  if (t < 21 * 60) return '저녁';
+  return '간식';
+}
+
+/** 적어 둔 먹은 시간 (없으면 '') */
+export const mealClock = (m) => (/^\d{2}:\d{2}$/.test((m && m.time) || '') ? m.time : '');
+
+/**
+ * 하루 끼니를 아침 · 점심 · 저녁 · 간식으로 묶어요. 묶음 안은 먹은 시간 순 (시간이 없으면 기록한 순).
+ * always에 넣은 끼니는 비어 있어도 묶음을 만들어요.
+ * @returns {Array<{meal: string, items: Array, kcal: number, cost: number}>}
+ */
+export function mealSlots(list, { always = [] } = {}) {
+  const ORDER = ['아침', '점심', '저녁', '간식'];
+  const slotOf = (m) => (ORDER.includes(m.meal) ? m.meal : '간식');
+  return ORDER.map((meal) => {
+    const items = list
+      .filter((m) => slotOf(m) === meal)
+      .sort((a, b) => {
+        const ta = mealClock(a);
+        const tb = mealClock(b);
+        if (ta && tb && ta !== tb) return ta < tb ? -1 : 1;
+        return (a.createdAt || 0) - (b.createdAt || 0);
+      });
+    return { meal, items, kcal: Math.round(sum(items, (m) => (m.nutr ? m.nutr.kcal : 0))), cost: sum(items, (m) => Number(m.cost) || 0) };
+  }).filter((g) => g.items.length || always.includes(g.meal));
+}
+
 export function mealsIn(month) {
   return meals().filter((m) => (m.date || '').startsWith(month));
 }

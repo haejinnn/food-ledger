@@ -60,7 +60,10 @@ const P = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  sunrise: '<path d="M4 18h16M7.5 18a4.5 4.5 0 0 1 9 0M12 6v3M5.6 10.6l1.4 1.4M18.4 10.6 17 12M3 14.5h2M19 14.5h2"/>',
+  cookie: '<circle cx="12" cy="12" r="8.5"/><circle cx="9" cy="9.5" r=".8"/><circle cx="14.5" cy="11" r=".8"/><circle cx="10.5" cy="15" r=".8"/>',
 };
+const SLOT_ICON = { 아침: 'sunrise', 점심: 'sun', 저녁: 'moon', 간식: 'cookie' };
 const STAR =
   '<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" stroke="#C9A227" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
 const CAT_ICON = { grocery: 'cart', delivery: 'bag', dineout: 'fork', cafe: 'cup', etc: 'tag' };
@@ -339,12 +342,26 @@ function homeHeader(c, title) {
     </div>
   </header>`;
 }
+// 아침 · 점심 · 저녁(· 간식)으로 나눠요. 오늘은 아직 안 먹은 끼니도 자리를 보여 주고, 누르면 그 끼니로 기록해요.
+function homeMealSlots(c) {
+  const slots = T.mealSlots(c.list, { always: c.isToday || c.list.length ? ['아침', '점심', '저녁'] : [] });
+  return `<div class="meal-slots">${slots
+    .map((g) => {
+      const sum = g.items.length ? `<span class="slot-sum num">${g.kcal ? `${fmt(g.kcal)}kcal · ` : ''}${won(g.cost)}</span>` : '';
+      const head = `<p class="slot-h"><span class="wpill">${svg(P[SLOT_ICON[g.meal]], 13, 2.2)}${g.meal}</span>${sum}</p>`;
+      const body = g.items.length
+        ? `<ul class="list">${g.items.map((m) => mealItem(m, { slot: true })).join('')}</ul>`
+        : `<button type="button" class="slot-empty" data-action="add-meal" data-meal="${g.meal}">${svg(P.plus, 14, 2.2)}${g.meal} 기록하기</button>`;
+      return `<div class="meal-slot slot-${g.meal}">${head}${body}</div>`;
+    })
+    .join('')}</div>`;
+}
 function homeMeals(c) {
   return `<section class="sec">
     <div class="section-h"><h2>${c.dayWord} 먹은 것${c.ms.count ? ` <small class="muted num">${won(c.ms.total)}</small>` : ''}</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
     ${
-      c.list.length
-        ? `<ul class="list">${c.list.map(mealItem).join('')}</ul>`
+      c.list.length || c.isToday
+        ? homeMealSlots(c)
         : `<div class="empty">아직 기록이 없어요.<br>사진 한 장과 금액만 남겨도 충분해요.<div><button class="btn" data-action="add-meal">${svg(P.plus, 18, 2.2)}끼니 기록하기</button></div></div>`
     }
   </section>`;
@@ -651,12 +668,14 @@ function workoutItem(w) {
   </button></li>`;
 }
 
-function mealItem(m) {
+function mealItem(m, { slot = false } = {}) {
   const ty = TYPES[m.type] || TYPES.home;
+  const clock = T.mealClock(m);
+  const lead = slot ? (clock ? `<span class="mtime num">${clock}</span>` : '') : `${esc(m.meal)}${clock ? ` <span class="mtime num">${clock}</span>` : ''}`;
   return `<li><button class="item" data-action="edit-meal" data-id="${esc(m.id)}">
     <span class="thumb" ${m.photo && safeId(m.photo) ? `data-photo="${esc(m.photo)}"` : ''}>${svg(P.camera, 20)}</span>
     <span class="main">
-      <span class="meta">${esc(m.meal)}${badge(ty)}${m.rating ? `<span class="rate">★ ${Number(m.rating)}</span>` : ''}${m.nutr ? `<span class="kc num">${fmt(m.nutr.kcal)}kcal</span>` : ''}</span>
+      <span class="meta">${lead}${badge(ty)}${m.rating ? `<span class="rate">★ ${Number(m.rating)}</span>` : ''}${m.nutr ? `<span class="kc num">${fmt(m.nutr.kcal)}kcal</span>` : ''}</span>
       <span class="title">${esc(m.menu || ty.label)}</span>
     </span>
     <span class="amt"><b class="num">${won(m.cost)}</b><small>${m.batchId ? '대량 조리 몫' : m.type === 'home' ? '재료 원가' : '결제'}</small></span>
@@ -2249,10 +2268,8 @@ function csv(rows) {
 // ---------- 끼니 기록 폼 ----------
 let F = null; // 열려 있는 폼의 상태
 
-function guessMeal() {
-  const h = new Date().getHours();
-  return h < 10 ? '아침' : h < 15 ? '점심' : h < 21 ? '저녁' : '간식';
-}
+// 지금 시각으로 끼니 짐작 (먹은 시간으로 끼니를 고를 때와 같은 기준)
+const guessMeal = () => T.mealFromTime(DS.nowTime()) || '간식';
 const ingCost = (list) => Math.round(T.sum(list, T.ingCost));
 
 // 알림은 시트가 열려 있으면 시트 안으로 옮겨 보여 줘요. 시트 내용을 바꾸거나 비우기 전에 밖으로 빼 둬야 사라지지 않아요.
@@ -2345,17 +2362,24 @@ function saveRequest() {
   toast('접수했어요');
 }
 
-function openMeal(id) {
+function openMeal(id, { meal = '' } = {}) {
   const rec = id ? S.getMeal(id) : null;
   if (id && !rec) return toast('기록을 찾을 수 없어요');
+  const isToday = state.date === T.today();
+  const now = DS.nowTime();
+  // 오늘 새 기록은 지금 시각을 먹은 시간으로 채워요. 고른 끼니가 지금 시각과 안 맞으면(저녁에 아침 기록 등) 비워 둬요.
+  const pickMeal = meal || (isToday ? guessMeal() : '점심');
+  const autoTime = isToday && T.mealFromTime(now) === pickMeal ? now : '';
   F = {
     kind: 'meal',
     isNew: !rec,
     photoBlob: null,
     photoRemoved: false,
+    timeAuto: !rec && !!autoTime, // 손대지 않은 자동 시각이면 끼니를 바꿀 때 같이 비워요
+    mealPicked: !!meal, // 끼니를 직접 고르면 시간을 바꿔도 끼니는 그대로
     d: rec
       ? structuredClone(rec)
-      : { date: state.date, meal: state.date === T.today() ? guessMeal() : '점심', type: 'home', menu: '', cost: 0, ingredients: [], rating: 0, memo: '', photo: null, inCard: true },
+      : { date: state.date, meal: pickMeal, time: autoTime, type: 'home', menu: '', cost: 0, ingredients: [], rating: 0, memo: '', photo: null, inCard: true },
   };
   F.d.ingredients = Array.isArray(F.d.ingredients) ? F.d.ingredients : [];
   F.d.dishes = Array.isArray(F.d.dishes) ? F.d.dishes : [];
@@ -2394,7 +2418,8 @@ function openMeal(id) {
           : ''
       }
 
-    <fieldset><legend>끼니</legend>
+    <fieldset><legend class="legend-row"><span>끼니</span>
+        <label class="meal-time-f">먹은 시간<input id="f-time" type="time" class="input" data-f="time" value="${esc(T.mealClock(d))}"></label></legend>
       <div class="seg cols4">${MEALS.map((m) => `<button type="button" class="chip" data-group="meal" data-val="${m}">${m}</button>`).join('')}</div>
     </fieldset>
     <fieldset><legend>유형</legend>
@@ -2815,7 +2840,7 @@ async function saveMeal() {
     S.discardPhoto(d.photo);
     d.photo = null;
   }
-  if (form.isNew && !d.time && d.date === T.today()) d.time = DS.nowTime();
+  if (!T.mealClock(d)) delete d.time;
   state.date = d.date;
   const isNew = form.isNew;
   const saveTpl = form.saveTpl && d.menu && !d.batchId;
@@ -3469,6 +3494,11 @@ sheet.addEventListener('input', (e) => {
     F.d.kcalManual = el.value.trim() !== '';
     F.d.kcal = num(el.value);
   } else F.d[f] = el.value;
+  if (f === 'time' && F.kind === 'meal') {
+    F.timeAuto = false;
+    const g = T.mealFromTime(el.value);
+    if (g && !F.mealPicked) F.d.meal = g;
+  }
   if (f === 'menu' && F.kind === 'meal') {
     clearTimeout(F.autoTimer);
     F.autoTimer = setTimeout(() => applyAutoDishes(), 500);
@@ -3676,6 +3706,16 @@ document.addEventListener('click', async (e) => {
   if (groupBtn && F && sheet.contains(groupBtn)) {
     if (F.kind === 'meal' && groupBtn.dataset.group === 'type' && (F.d.type === 'home') !== (groupBtn.dataset.val === 'home')) F.d.cost = 0;
     F.d[groupBtn.dataset.group] = groupBtn.dataset.val;
+    if (F.kind === 'meal' && groupBtn.dataset.group === 'meal') {
+      F.mealPicked = true;
+      // 자동으로 채운 지금 시각이 고른 끼니와 안 맞으면 비워요
+      if (F.timeAuto && T.mealFromTime(F.d.time) !== F.d.meal) {
+        F.d.time = '';
+        F.timeAuto = false;
+        const ti = $('#f-time', sheet);
+        if (ti) ti.value = '';
+      }
+    }
     refreshForm();
     if (F.kind === 'meal' && groupBtn.dataset.group === 'type') applyAutoDishes();
     return;
@@ -3695,7 +3735,7 @@ document.addEventListener('click', async (e) => {
       return refreshTodo();
     }
     case 'add-meal':
-      return openMeal();
+      return openMeal(null, { meal: btn.dataset.meal || '' });
     case 'edit-meal':
       return openMeal(btn.dataset.id);
     case 'add-purchase':

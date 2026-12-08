@@ -937,3 +937,22 @@ li.todo.drag-src { opacity: .35; }
 .ing-sug-h svg { color: var(--accent); }
 .ing-suggest .chips { gap: 6px; }
 .ing-suggest .pill small { color: var(--muted); font-weight: 400; }
+
+/* 끼니 기록: '끼니' 옆에 먹은 시간 */
+legend.legend-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.meal-time-f { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-xs); font-weight: 500; color: var(--muted); }
+.meal-time-f .input { width: auto; min-width: 112px; height: 36px; padding: 0 10px; font-size: var(--t-sm); }
+
+/* 홈 '먹은 것': 아침 · 점심 · 저녁 · 간식으로 나눠 보여요 */
+.meal-slots { display: flex; flex-direction: column; gap: 12px; }
+.meal-slot { --wfg: #6B6A64; --wbg: #EFEEE9; }
+.slot-아침 { --wfg: #9A6200; --wbg: #FFF1D6; }
+.slot-점심 { --wfg: #2F6B3A; --wbg: #E3F1E2; }
+.slot-저녁 { --wfg: #3E4A9E; --wbg: #E6E8FA; }
+.slot-간식 { --wfg: #9C2E62; --wbg: #FBE7F0; }
+.slot-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 2px 6px; }
+.slot-sum { font-size: var(--t-xs); color: var(--muted); }
+.meal-slot .list { border-left: 4px solid var(--wfg); }
+.slot-empty { display: flex; align-items: center; gap: 6px; width: 100%; padding: 12px 14px; border: 1px dashed var(--line); border-left: 4px solid var(--wbg); border-radius: var(--r-lg); background: transparent; color: var(--muted); font-size: var(--t-sm); cursor: pointer; text-align: left; }
+.slot-empty:active { background: #FAF8F4; }
+.item .meta .mtime { color: var(--ink); font-weight: 600; }
