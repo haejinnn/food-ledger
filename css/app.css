@@ -508,8 +508,9 @@ button.gchip { cursor: pointer; }
 @media (max-width: 374px) { .tabs3 button { font-size: var(--t-sm); } }
 
 /* 준비할 일: 추가 버튼 줄과 접는 묶음 */
-.todo-add { display: grid; grid-template-columns: 1fr 1fr 1.25fr 1fr; gap: 6px; }
+.todo-add { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .todo-add .btn.sm { padding: 0 4px; gap: 3px; white-space: nowrap; }
+.todo-add .plus { display: inline-flex; color: var(--muted); }
 .todo-groups { display: flex; flex-direction: column; gap: 2px; }
 .todo-groups-h { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
 .todo-groups-h .link-btn.tiny { min-height: 28px; }

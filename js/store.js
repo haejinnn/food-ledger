@@ -331,7 +331,7 @@ export const requests = () => data.requests.filter((r) => !r.deleted);
 // 종류마다 색과 아이콘이 달라요 (목록에서 한눈에 구분되게)
 export const TODO_KINDS = {
   prep: { label: '밀프랩', hint: '여러 끼를 한 번에 만들어 두기', bg: '#FBE7F0', fg: '#9C2E62', icon: 'pot' },
-  ready: { label: '손질·준비', hint: '채소 손질, 해동, 도시락 싸기', bg: '#DDF1EE', fg: '#0F6B63', icon: 'knife' },
+  ready: { label: '손질·준비', short: '손질', hint: '채소 손질, 해동, 도시락 싸기', bg: '#DDF1EE', fg: '#0F6B63', icon: 'knife' },
   shop: { label: '장보기', hint: '사러 갈 것', bg: '#EEF1DC', fg: '#5B6B1F', icon: 'cart' },
   etc: { label: '기타', hint: '', bg: '#EFECE5', fg: '#4A4740', icon: 'checklist' },
 };

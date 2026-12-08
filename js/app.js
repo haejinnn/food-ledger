@@ -800,10 +800,11 @@ function todoBody() {
   const allOpen = keys.length && keys.every(isOpen);
   return `
   <div class="todo-add" role="group" aria-label="할 일 추가">
-    <button class="btn sm" data-action="add-todo"${kind ? ` data-kind="${kind}"` : ''}>${svg(P.plus, 15, 2.4)}할 일</button>
     ${Object.entries(S.TODO_KINDS)
-      .filter(([k]) => k !== 'etc')
-      .map(([k, v]) => `<button class="btn sm ghost" data-action="add-todo" data-kind="${k}"><span style="color:${v.fg};display:inline-flex">${svg(P[v.icon], 15, 2)}</span>${v.label}</button>`)
+      .map(
+        ([k, v]) =>
+          `<button class="btn sm ghost" data-action="add-todo" data-kind="${k}" aria-label="${v.label} 할 일 추가"><span class="plus">${svg(P.plus, 12, 2.8)}</span><span style="color:${v.fg};display:inline-flex">${svg(P[v.icon], 15, 2)}</span>${v.short || v.label}</button>`,
+      )
       .join('')}
   </div>
   ${
