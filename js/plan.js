@@ -412,7 +412,7 @@ export function prepNeeds(list = todos(), lots = pantry()) {
  * 만들어 둔 음식으로 먹은 끼니(곁들인 것만 적힘)는 빼요.
  * @returns {{ id, menu, date, ingredients, names } | null}
  */
-export function pastRecipe(menu, { list = null, exceptId = null } = {}) {
+export function pastRecipe(menu, { list = null, exceptId = null, exact = false } = {}) {
   const n = norm(menu);
   if (n.length < 2) return null;
   const recs = list || [...batches(), ...meals().filter((m) => m.type === 'home' && !m.batchId)];
@@ -424,7 +424,7 @@ export function pastRecipe(menu, { list = null, exceptId = null } = {}) {
   const hits = recs
     .filter((r) => r.id !== exceptId && !r.deleted && Array.isArray(r.ingredients) && r.ingredients.some((g) => (g.name || '').trim()))
     .map((r) => ({ r, s: score(r) }))
-    .filter((x) => x.s)
+    .filter((x) => (exact ? x.s === 2 : x.s))
     .sort((a, b) => b.s - a.s || ((a.r.date || '') < (b.r.date || '') ? 1 : (a.r.date || '') > (b.r.date || '') ? -1 : 0));
   if (!hits.length) return null;
   const r = hits[0].r;

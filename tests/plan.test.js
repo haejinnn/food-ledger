@@ -406,6 +406,16 @@ test('예전에 만든 음식: 메뉴 이름으로 그때 쓴 재료를 찾아�
   assert.equal(PL.pastRecipe('밥', { list }), null);
 });
 
+test('끼니 재료 추천은 이름이 같은 기록만 (품는 이름은 빼요)', () => {
+  const list = [
+    { id: 'b1', menu: '닭가슴살 카레', date: '2026-12-05', ingredients: [{ name: '닭가슴살' }] },
+    { id: 'm1', menu: '된장 찌개', date: '2026-12-06', type: 'home', ingredients: [{ name: '두부' }] },
+  ];
+  assert.equal(PL.pastRecipe('카레', { list, exact: true }), null);
+  assert.equal(PL.pastRecipe('카레', { list })?.id, 'b1');
+  assert.equal(PL.pastRecipe('된장찌개', { list, exact: true })?.id, 'm1');
+});
+
 test('만들어 둔 음식 종류: 적어 둔 값, 없으면 이름으로 짐작', () => {
   assert.equal(PL.batchKind({ menu: '어묵볶음', kind: 'prep' }), 'prep');
   assert.equal(PL.batchKind({ menu: '어묵볶음' }), 'side');

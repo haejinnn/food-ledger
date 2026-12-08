@@ -1179,14 +1179,38 @@ function oldPantryNote() {
 const batchFoldOpen = (k) => (S.getSettings().batchFold || {})[k] !== false;
 // 그 밖에 펼쳐 둔 것(끝난 음식, 가격 비교 품목)도 다시 그릴 때 그대로 두어요 (이 기기에 기억)
 const keepOpen = (k) => !!(S.getSettings().keepOpen || {})[k];
+// 끼니 기록의 '만들어 둔 음식에서 한 끼': 밀프랩 줄이 먼저, 반찬 줄이 다음 (국·찌개는 그다음)
+function batchPickLines(bs) {
+  const chip = (b) =>
+    `<button type="button" class="pill" data-action="use-batch" data-id="${esc(b.id)}">${esc(b.menu)} · 남은 ${b.info.left}끼${b.nutr ? ` · ${fmt(b.nutr.kcal / b.info.servings)}kcal` : ''}</button>`;
+  const add = '<button type="button" class="pill ghost" data-action="new-batch">+ 대량 조리 기록</button>';
+  const lines = PL.BATCH_KINDS.map(([k, l]) => ({ k, l, list: bs.filter((b) => PL.batchKind(b) === k) })).filter((x) => x.list.length);
+  if (!lines.length) return `<div class="chips scroll-line">${add}</div>`;
+  return lines
+    .map((x, n) => `<div class="bp-line"><span class="bp-tag bk-${x.k}">${x.l}</span><div class="chips scroll-line">${x.list.map(chip).join('')}${n === lines.length - 1 ? add : ''}</div></div>`)
+    .join('');
+}
+
+// 보기 방식(크게·목록·앨범)은 만들어 둔 음식과 남은 재료에 함께 써요
+function pantryViewSeg() {
+  const pp = pantryPrefs();
+  return `<div class="seg cols3 pantry-view-seg" role="group" aria-label="보기 방식">${PANTRY_VIEWS.map(
+    ([k, l]) => `<button class="chip" data-action="pantry-pref" data-k="view" data-val="${k}" aria-pressed="${pp.view === k}">${l}</button>`,
+  ).join('')}</div>`;
+}
+const batchSort = () => S.getSettings().batchSort || 'old';
+
 function batchSection() {
-  const bs = T.openBatches();
+  const bs = T.sortBatches(T.openBatches(), batchSort());
   const groups = PL.BATCH_KINDS.map(([k, label]) => ({ k, label, items: bs.filter((b) => PL.batchKind(b) === k) })).filter((g) => g.items.length);
   return `<section class="sec">
-    <div class="section-h"><h2>만들어 둔 음식</h2><button class="link-btn" data-action="new-batch">+ 대량 조리 기록</button></div>
+    <div class="section-h pantry-h first"><h2>만들어 둔 음식 <small class="muted">${bs.length || ''}</small></h2><button class="link-btn" data-action="new-batch">+ 대량 조리 기록</button></div>
     ${
       bs.length
-        ? groups
+        ? `<div class="pantry-tools batch-tools"><span class="hint">종류를 누르면 접히고 펼쳐져요</span>
+    <label class="visually-hidden" for="batch-sort">만든 음식 정렬</label>
+    <select id="batch-sort" class="input sm-select" data-batch-sort>${T.BATCH_SORTS.map(([k, l]) => `<option value="${k}" ${batchSort() === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+  </div>` + groups
             .map(
               (g) =>
                 `<details class="todo-group batch-group" data-bfold="${g.k}" ${batchFoldOpen(g.k) ? 'open' : ''}><summary><span>${g.label}</span><span class="cnt">${g.items.reduce((s, b) => s + b.info.left, 0)}끼 · ${g.items.length}가지</span></summary>${batchList(g.items)}</details>`,
@@ -1198,7 +1222,36 @@ function batchSection() {
   </section>`;
 }
 
+// 남은 재료와 같은 보기 방식: 목록은 한 줄, 앨범은 칸 (앨범엔 버튼 없이 눌러서 열어요)
+const batchAge = (i) => (i.age === 0 ? '오늘' : `${i.age}일 전`);
+const batchPct = (i) => Math.max(4, Math.round((i.left / i.servings) * 100));
+function batchRow(b) {
+  const i = b.info;
+  return `<li class="${i.old ? 'old' : ''}">
+    <button class="nm plain" data-action="edit-batch" data-id="${esc(b.id)}">${esc(b.menu)}</button>
+    <span class="num left">${i.left}끼</span>
+    <span class="num usedc">${i.eaten}/${i.servings}</span>
+    <span class="age">${batchAge(i)}</span>
+    <button class="icon-btn plain sm" data-action="eat-batch" data-id="${esc(b.id)}" aria-label="${esc(b.menu)} 한 끼 먹기">${svg(P.fork, 16, 2)}</button>
+  </li>`;
+}
+function batchTile(b) {
+  const i = b.info;
+  return `<li class="${i.old ? 'old' : ''}">
+    <button class="tile-open plain" data-action="edit-batch" data-id="${esc(b.id)}">
+      <b class="nm">${esc(b.menu)}</b>
+      <span class="num left">${i.left}끼 <small>남음</small></span>
+      <span class="meter"><i style="width:${batchPct(i)}%"></i></span>
+      <span class="tile-used">${i.eaten}/${i.servings}끼 먹음</span>
+      <span class="age">${batchAge(i)} · ${b.storage === 'freezer' ? '냉동' : '냉장'}</span>
+    </button>
+  </li>`;
+}
 function batchList(bs) {
+  const view = pantryPrefs().view;
+  if (view === 'rows')
+    return `<ul class="pantry-rows"><li class="head" aria-hidden="true"><span>음식</span><span>남음</span><span>먹음</span><span>만든 날</span><span></span></li>${bs.map(batchRow).join('')}</ul>`;
+  if (view === 'grid') return `<ul class="pantry-grid">${bs.map(batchTile).join('')}</ul>`;
   return `<ul class="pantry">${bs
             .map((b) => {
               const i = b.info;
@@ -1311,7 +1364,7 @@ function renderPantry() {
   if (DS.design() === 'c') return pantryC();
   const all = T.pantry().map(tagLot);
   if (!all.length)
-    return `${batchSection()}<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
+    return `${pantryViewSeg()}${batchSection()}<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
     <div class="grid2"><button class="btn ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기 추가</button><button class="btn ghost" data-action="add-stock">${svg(P.plus, 18, 2)}있던 재료 등록</button></div>`;
   const pp = pantryPrefs();
   // 재료가 없는 종류는 필터에 보이지 않아요. 골라 둔 종류가 0개가 되면 '모든 종류'로 돌아가요
@@ -1346,7 +1399,7 @@ function renderPantry() {
       (k) => `<button class="pill sm mt-pill" data-action="pantry-pref" data-k="cat" data-val="m-${k}" aria-pressed="${pp.cat === `m-${k}`}"><span class="mtag mt-${k}" aria-hidden="true">${MACRO_TAG[k]}</span>${MACRO_NAME[k]} ${macroCount(k)}</button>`,
     ),
   ].join('')}</div>`;
-  return `${batchSection()}
+  return `${pantryViewSeg()}${batchSection()}
   <div class="section-h pantry-h"><h2>남은 재료 <small class="muted">${lots.length === all.length ? all.length : `${lots.length} / ${all.length}`}</small></h2>
     <button class="link-btn" data-action="add-stock">+ 있던 재료 등록</button>
   </div>
@@ -1364,9 +1417,6 @@ function renderPantry() {
     <select id="pantry-sort" class="input sm-select" data-pantry-sort>${T.PANTRY_SORTS.map(([k, l]) => `<option value="${k}" ${pp.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
   </div>
   ${catChips}
-  <div class="seg cols3" role="group" aria-label="보기 방식">${PANTRY_VIEWS.map(
-    ([k, l]) => `<button class="chip" data-action="pantry-pref" data-k="view" data-val="${k}" aria-pressed="${pp.view === k}">${l}</button>`,
-  ).join('')}</div>
   ${lots.length ? list : `<p class="hint center">조건에 맞는 재료가 없어요.</p>`}`;
 }
 
@@ -2329,9 +2379,7 @@ function openMeal(id) {
     </div>
     <div class="batch-pick" id="batch-pick">
       <span class="lbl">만들어 둔 음식에서 한 끼</span>
-      <div class="chips scroll-line">${bs
-        .map((b) => `<button type="button" class="pill" data-action="use-batch" data-id="${esc(b.id)}">${esc(b.menu)} · 남은 ${b.info.left}끼${b.nutr ? ` · ${fmt(b.nutr.kcal / b.info.servings)}kcal` : ''}</button>`)
-        .join('')}<button type="button" class="pill ghost" data-action="new-batch">+ 대량 조리 기록</button></div>
+      ${batchPickLines(bs)}
     </div>
     <div class="batch-on" id="batch-on" hidden>
       <span class="grow"><b id="batch-on-name"></b><small id="batch-on-meta"></small></span>
@@ -2359,6 +2407,7 @@ function openMeal(id) {
       <summary><h3 id="home-box-h">재료 원가로 계산</h3><b class="num fold-sum" id="home-total-sum"></b></summary>
       <div class="cost-box">
       <p class="hint" id="home-box-hint">구매한 품목에서 고르면 가격·용량이 채워져요. 쓴 양(g)을 적으면 그만큼만 계산해요.</p>
+      <div class="ing-suggest" id="ing-suggest" hidden></div>
       <div class="ing head" aria-hidden="true"><span>재료</span><span class="r">산 가격</span><span class="r">쓴 양</span><span></span></div>
       <div id="ing-list"></div>
       <div class="ing-picker" id="ing-picker" hidden>
@@ -2488,8 +2537,37 @@ function renderIngList() {
   $('#ing-list', sheet).innerHTML = F.d.ingredients.map(ingRow).join('');
 }
 
+// 같은 이름으로 기록했던 음식(집밥 끼니·대량 조리)이 있으면 그때 쓴 재료를 추천해요. 누르면 넣어요
+function renderIngSuggest() {
+  const box = $('#ing-suggest', sheet);
+  if (!box) return;
+  const d = F.d;
+  const r = d.type === 'home' && !d.batchId && !F.ingSugOff && (d.menu || '').trim() ? PL.pastRecipe(d.menu, { exceptId: d.id, exact: true }) : null;
+  const have = new Set((d.ingredients || []).map((x) => String(x.name || '').trim()));
+  const bought = r ? T.purchasedItems() : [];
+  const seen = new Set();
+  const rest = r
+    ? r.ingredients
+        .map((g) => {
+          const name = String(g.name).trim();
+          const now = bought.find((x) => x.name === name && (x.size || '') === (g.size || '') && x.price);
+          return { name, size: g.size || '', price: now ? now.price : Number(g.price) || 0, portion: g.portion || 1, used: g.used || '' };
+        })
+        .filter((x) => !have.has(x.name) && !seen.has(x.name) && seen.add(x.name))
+    : [];
+  F.ingSug = rest;
+  box.hidden = !rest.length;
+  if (!rest.length) return (box.innerHTML = '');
+  box.innerHTML = `<div class="ing-sug-h"><span>${svg(P.list, 14, 2)}지난번 <b>${esc(r.menu)}</b> 재료 <small class="muted">${r.date ? T.shortDay(r.date) : ''}</small></span>
+    <button type="button" class="icon-btn plain sm" data-action="ing-sug-off" aria-label="재료 추천 닫기">${svg(P.close, 12, 2)}</button></div>
+    <div class="chips">${rest.length > 1 ? `<button type="button" class="pill sm recipe-all" data-action="ing-sug-all">모두 넣기 ${rest.length}</button>` : ''}${rest
+      .map((x, k) => `<button type="button" class="pill sm" data-action="ing-sug" data-k="${k}">+ ${esc(x.name)}${Number(x.used) ? ` <small>${esc(String(x.used))}${esc(sizeUnit(T.parseSize(x.size)) || 'g')}</small>` : ''}</button>`)
+      .join('')}</div>`;
+}
+
 function refreshMeal() {
   const d = F.d;
+  renderIngSuggest();
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
   const home = d.type === 'home';
   if (d.batchId && !home) delete d.batchId;
@@ -4022,6 +4100,19 @@ document.addEventListener('click', async (e) => {
       // 밀프랩에서 온 재료는 어느 밀프랩인지 남겨 둬요 (B 방식 시험용)
       if (btn.dataset.from) F.d.items = F.d.items.map((it) => (it.name === btn.dataset.val && !it.from ? { ...it, from: btn.dataset.from } : it));
       return renderShopEdit();
+    case 'ing-sug':
+    case 'ing-sug-all': {
+      const add = a === 'ing-sug-all' ? F.ingSug || [] : [(F.ingSug || [])[Number(btn.dataset.k)]].filter(Boolean);
+      if (!add.length) return;
+      F.d.ingredients = F.d.ingredients.filter((g) => String(g.name || '').trim() || Number(g.price)); // 빈 줄은 치우고
+      for (const x of add) F.d.ingredients.push({ ...x });
+      renderIngList();
+      refreshForm();
+      return a === 'ing-sug-all' ? toast(`지난번 재료 ${add.length}개를 넣었어요. 쓴 양을 확인해 주세요`) : undefined;
+    }
+    case 'ing-sug-off':
+      F.ingSugOff = true;
+      return renderIngSuggest();
     case 'batch-recipe': {
       // 지난번 재료를 그대로 넣되, 같은 품목을 다시 샀으면 최근 가격으로 바꿔요
       const r = F.batchRecipe;
@@ -4338,6 +4429,10 @@ view.addEventListener('input', (e) => {
 
 view.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.batchSort !== undefined) {
+    S.setSettings({ batchSort: el.value });
+    return render();
+  }
   if (el.dataset.pantrySort !== undefined) {
     S.setSettings({ pantry: { ...pantryPrefs(), sort: el.value } });
     return render();

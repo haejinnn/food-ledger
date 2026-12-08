@@ -369,6 +369,24 @@ export function batchInfo(b) {
   return { eaten, servings, left, per, age, limit, old: !b.closed && age >= limit };
 }
 
+export const BATCH_SORTS = [
+  ['old', '오래된 순'],
+  ['new', '최근 만든 순'],
+  ['name', '이름순'],
+  ['left', '남은 끼니 적은 순'],
+];
+/** 만들어 둔 음식 정렬 (남은 재료와 같은 방식) */
+export function sortBatches(bs, sort = 'old') {
+  const name = (a, b) => String(a.menu).localeCompare(String(b.menu), 'ko');
+  const by = {
+    old: (a, b) => b.info.age - a.info.age || name(a, b),
+    new: (a, b) => a.info.age - b.info.age || name(a, b),
+    name: (a, b) => name(a, b) || b.info.age - a.info.age,
+    left: (a, b) => a.info.left / a.info.servings - b.info.left / b.info.servings || b.info.age - a.info.age,
+  };
+  return [...bs].sort(by[sort] || by.old);
+}
+
 export const openBatches = () =>
   batches()
     .filter((b) => !b.closed)

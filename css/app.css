@@ -918,3 +918,22 @@ li.todo.drag-src { opacity: .35; }
 .mtag.weak.mt-c { color: var(--m-c); }
 .mtag.weak.mt-p { color: var(--m-p); }
 .mtag.weak.mt-f { color: var(--m-f); }
+/* 끼니 기록: 만들어 둔 음식을 종류 줄로 (밀프랩 → 반찬 → 국·찌개) */
+.bp-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bp-line .chips.scroll-line { flex: 1; min-width: 0; margin: 0 -20px 0 0; padding: 0 20px 0 0; }
+.bp-tag { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-pill); font-size: 11px; font-weight: 700; }
+.bk-prep { background: #FBE7F0; color: #9C2E62; }
+.bk-side { background: #E4F1DE; color: #3D6B24; }
+.bk-soup { background: #FCEBDD; color: #9A4A12; }
+/* 냉장고: 보기 방식을 맨 위에서 두 목록에 함께 */
+.pantry-view-seg { margin-bottom: 4px; }
+.pantry-h.first { margin-top: 4px; }
+.batch-tools .hint { margin: 0; font-size: var(--t-xs); }
+/* 같은 이름으로 기록했던 음식의 재료 추천 */
+.ing-suggest { margin: 2px 0 10px; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 6%, transparent); display: flex; flex-direction: column; gap: 8px; }
+.ing-suggest[hidden] { display: none; }
+.ing-sug-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-sm); }
+.ing-sug-h > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ing-sug-h svg { color: var(--accent); }
+.ing-suggest .chips { gap: 6px; }
+.ing-suggest .pill small { color: var(--muted); font-weight: 400; }

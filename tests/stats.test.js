@@ -237,3 +237,18 @@ test('오늘의 한 줄 요약: 배달 = 집밥 몇 끼, 집밥만, 하루 예�
   // 집밥 원가를 모르면 배달 비교 없이 끼니·쓴 돈으로
   assert.equal(T.dayLine(d).kind, 'mixed');
 });
+
+test('만들어 둔 음식 정렬: 오래된 순 · 최근 순 · 이름순 · 남은 끼니 적은 순', () => {
+  const bs = [
+    { id: 'a', menu: '카레', info: { age: 1, left: 3, servings: 4 } },
+    { id: 'b', menu: '닭가슴살', info: { age: 4, left: 1, servings: 4 } },
+    { id: 'c', menu: '어묵볶음', info: { age: 2, left: 2, servings: 2 } },
+  ];
+  const ids = (s) => T.sortBatches(bs, s).map((b) => b.id).join('');
+  assert.equal(ids('old'), 'bca');
+  assert.equal(ids('new'), 'acb');
+  assert.equal(ids('name'), 'bca');
+  assert.equal(ids('left'), 'bac');
+  assert.equal(ids('?'), 'bca');
+  assert.equal(bs[0].id, 'a'); // 원래 목록은 그대로
+});
