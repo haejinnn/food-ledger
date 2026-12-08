@@ -416,3 +416,25 @@ test('만들어 둔 음식 종류: 적어 둔 값, 없으면 이름으로 짐작
   assert.equal(PL.batchKind({ menu: '카레' }), 'prep');
   assert.equal(PL.batchKind({ menu: '닭가슴살' }), 'prep');
 });
+
+test('같은 재료 맞추기: 낱말 끝에 붙을 때만 (고추장으로 고추가 체크되지 않게)', () => {
+  assert.equal(PL.sameFood('우유', '서울우유 1L'), true);
+  assert.equal(PL.sameFood('닭가슴살', '하림 닭가슴살 1kg'), true);
+  assert.equal(PL.sameFood('마늘', '깐마늘'), true);
+  assert.equal(PL.sameFood('계란', '구운 계란 10구'), true);
+  assert.equal(PL.sameFood('브로 콜리', '브로콜리'), true);
+  assert.equal(PL.sameFood('무', '무 1kg'), true);
+  assert.equal(PL.sameFood('고추', '고추장'), false);
+  assert.equal(PL.sameFood('파', '양파'), false);
+  assert.equal(PL.sameFood('무', '무농약 콩나물'), false);
+  assert.equal(PL.shopMatches({ date: TODAY, items: [{ name: '고추장' }] }, [{ id: 's', kind: 'shop', title: '장', date: TODAY, done: false, items: [{ name: '고추', done: false }] }]).length, 0);
+});
+
+test('매주 반복하는 장보기를 끝낸 날 지출을 적어도, 방금 생긴 다음 회차는 체크하지 않아요', () => {
+  const done = { id: 'a', title: '장보기', kind: 'shop', date: TODAY, repeat: 'weekly', done: true, nextId: 'b', items: [{ name: '우유', done: true }] };
+  const next = { ...PL.nextRepeat(done, TODAY), id: 'b', createdAt: Date.now() };
+  assert.deepEqual(PL.shopMatches({ date: TODAY, items: [{ name: '서울우유 1L' }] }, [done, next]), []);
+  // 반복과 상관없는 다른 장보기는 그대로 맞춰요
+  const other = { id: 'c', title: '장보기', kind: 'shop', date: TODAY, done: false, createdAt: Date.now(), items: [{ name: '우유', done: false }] };
+  assert.equal(PL.shopMatches({ date: TODAY, items: [{ name: '서울우유 1L' }] }, [done, next, other])[0].todo.id, 'c');
+});

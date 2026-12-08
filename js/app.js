@@ -780,6 +780,7 @@ function doneSection(done) {
 
 function todoBody() {
   const everything = S.todos();
+  // 할 일이 없는 종류는 필터에 보이지 않아요. 걸러 보던 종류가 0개가 되면 '전체'로 돌아가요
   const counts = PL.kindCounts(everything).filter((c) => c.n);
   if (state.todoKind && !counts.some((c) => c.kind === state.todoKind)) state.todoKind = '';
   const kind = state.todoKind;
@@ -1035,7 +1036,9 @@ function saveTodo() {
   if (rp.days) d.days = rp.days;
   else delete d.days;
   const isNew = F.isNew;
-  const toShop = d.kind === 'prep' && !d.done && F.toShop !== false && !$('#td-toshop-f', sheet).hidden;
+  // 적어만 두고 '넣기'를 안 누른 재료도 위에서 넣었으니, 사야 할 게 있는지 지금 다시 봐요 (기본은 켜짐)
+  const toShop =
+    d.kind === 'prep' && !d.done && F.toShop !== false && PL.prepStock(d.items || []).list.some((x) => !x.have && !PL.listedNames(S.todos()).has(x.name));
   closeSheet();
   const saved = S.upsert('todos', d);
   const msg = isNew ? `'${d.title}'을(를) 추가했어요` : '수정했어요';
@@ -1056,6 +1059,14 @@ function saveTodo() {
 function prepMenu(title) {
   const m = title.match(/^(.+?)(?:으?로 밀프랩| 만들어 두기| 만들기)$/);
   return m ? m[1].trim() : title;
+}
+
+/** 지난 날짜의 기록으로 할 일을 끝냈으면 끝낸 시각을 그날로 (시·분은 지금) */
+function doneOn(date) {
+  if (!date || date >= T.today()) return {};
+  const [y, m, d] = date.split('-').map(Number);
+  const now = new Date();
+  return { doneAt: new Date(y, m - 1, d, now.getHours(), now.getMinutes()).getTime() };
 }
 
 /** 할 일 끝내기. 매주 반복이면 다음 주 할 일을 만들고, 되돌리기로 둘 다 되돌릴 수 있어요 */
@@ -1165,6 +1176,8 @@ function oldPantryNote() {
 // ---------- 냉장고 ----------
 // 만들어 둔 음식은 밀프랩 · 반찬 · 국·찌개로 나눠 꺾쇠로 접을 수 있어요 (접은 상태는 이 기기에 기억)
 const batchFoldOpen = (k) => (S.getSettings().batchFold || {})[k] !== false;
+// 그 밖에 펼쳐 둔 것(끝난 음식, 가격 비교 품목)도 다시 그릴 때 그대로 두어요 (이 기기에 기억)
+const keepOpen = (k) => !!(S.getSettings().keepOpen || {})[k];
 function batchSection() {
   const bs = T.openBatches();
   const groups = PL.BATCH_KINDS.map(([k, label]) => ({ k, label, items: bs.filter((b) => PL.batchKind(b) === k) })).filter((g) => g.items.length);
@@ -1211,7 +1224,7 @@ function pastBatches() {
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, 10);
   if (!past.length) return '';
-  return `<details class="past-batches"><summary>끝난 음식 ${past.length}</summary><ul>${past
+  return `<details class="past-batches" data-keep="past-batches" ${keepOpen('past-batches') ? 'open' : ''}><summary>끝난 음식 ${past.length}</summary><ul>${past
     .map((b) => {
       const i = T.batchInfo(b);
       return `<li><button class="plain" data-action="edit-batch" data-id="${esc(b.id)}">
@@ -1300,6 +1313,12 @@ function renderPantry() {
     return `${batchSection()}<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
     <div class="grid2"><button class="btn ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기 추가</button><button class="btn ghost" data-action="add-stock">${svg(P.plus, 18, 2)}있던 재료 등록</button></div>`;
   const pp = pantryPrefs();
+  // 재료가 없는 종류는 필터에 보이지 않아요. 골라 둔 종류가 0개가 되면 '모든 종류'로 돌아가요
+  const catHas = (c) => (c.startsWith('m-') ? all.some((l) => l.mt === c.slice(2)) : all.some((l) => l.fg === c));
+  if (pp.cat !== 'all' && !catHas(pp.cat)) {
+    pp.cat = 'all';
+    S.setSettings({ pantry: { ...pantryPrefs(), cat: 'all' } });
+  }
   // 종류(채소·고기 …)나 탄단지(단백질 재료 …)로 거를 수 있어요
   const inCat = (l) => pp.cat === 'all' || l.fg === pp.cat || (pp.cat.startsWith('m-') && l.mt === pp.cat.slice(2));
   const lots = T.pantryView(all.filter(inCat), pp);
@@ -1455,7 +1474,7 @@ function renderPrices() {
     .map((g) => {
       const best = g.stores[0];
       const cheaper = g.stores.length > 1 ? `<span class="tag good">${esc(best.store)}이 가장 싸요</span>` : '';
-      return `<li><details>
+      return `<li><details data-keep="price:${esc(g.name)}" ${keepOpen(`price:${g.name}`) ? 'open' : ''}>
         <summary>
           <span class="nm">${esc(g.name)}</span>
           <span class="meta">${g.count}번 구매${g.min ? ` · 최저 ${esc(unitTxt(g.min))}` : ''}</span>
@@ -2879,7 +2898,7 @@ function saveBatch() {
   closeSheet();
   const saved = S.upsert('batches', d);
   settleBatch(saved.id);
-  if (fromTodo) completeTodo(fromTodo, { batchId: saved.id }, true);
+  if (fromTodo) completeTodo(fromTodo, { batchId: saved.id, ...doneOn(saved.date) }, true);
   toast(isNew ? `${d.menu} ${d.servings}끼 분량을 기록했어요${fromTodo ? ' · 할 일도 끝냈어요' : ''}` : '수정했어요');
 }
 
@@ -3162,11 +3181,15 @@ function savePurchase() {
   state.month = d.date.slice(0, 7);
   const isNew = F.isNew;
   const fromTodo = F.fromTodo;
+  // 고친 기록이면 원래 있던 품목은 이미 맞춰 봤어요. 새로 더한 품목만 장보기와 맞춰요
+  const prev = isNew ? null : S.getPurchase(d.id);
+  const prevNames = new Set(((prev && prev.items) || []).map((it) => (it.name || '').trim()));
   closeSheet();
   const saved = S.upsert('purchases', d);
-  if (fromTodo) completeTodo(fromTodo, { purchaseId: saved.id }, true);
+  if (fromTodo) completeTodo(fromTodo, { purchaseId: saved.id, ...doneOn(saved.date) }, true);
   const msg = isNew ? `기록했어요${fromTodo ? ' · 할 일도 끝냈어요' : ''}` : '수정했어요';
-  if (!autoCheckShop(saved, fromTodo, msg)) toast(msg);
+  const toMatch = isNew ? saved : { ...saved, title: '', items: (saved.items || []).filter((it) => !prevNames.has((it.name || '').trim())) };
+  if (!autoCheckShop(toMatch, fromTodo, msg)) toast(msg);
 }
 
 /** 산 품목과 같은 이름을 장보기 목록에서 체크해요. 다 체크되면 그 할 일도 끝내요. 되돌리기로 체크만 되돌릴 수 있어요 */
@@ -3178,7 +3201,7 @@ function autoCheckShop(purchase, skipId, msg) {
   for (const h of hits) {
     S.upsert('todos', h.todo);
     if (!h.all) continue;
-    completeTodo(h.todo.id, {}, true);
+    completeTodo(h.todo.id, doneOn(purchase.date), true);
     const nx = S.getTodo(h.todo.id)?.nextId;
     if (nx) nexts.push(nx);
   }
@@ -3327,7 +3350,6 @@ sheet.addEventListener('input', (e) => {
   else if (f === 'saveTpl') return (F.saveTpl = el.checked);
   else if (f === 'servings') F.d.servings = num(el.value);
   else if (f === 'min') F.d.min = num(el.value);
-  else if (f === 'repeat') F.d.repeat = el.checked ? 'weekly' : '';
   else if (f === 'doneAt') {
     const v = PL.fromLocalInput(el.value);
     if (v) F.d.doneAt = Math.min(v, Date.now()); // 앞으로의 시각은 적지 않아요
@@ -3906,7 +3928,7 @@ document.addEventListener('click', async (e) => {
       if (!t) return;
       // 밀프랩에 적은 재료로 대량 조리 재료를 채워요 (냉장고에 있는 건 가격·용량까지)
       const ings = Array.isArray(t.items) && t.items.length ? PL.prepIngredients(t.items) : [];
-      return openBatch(null, { menu: prepMenu(t.title), kind: 'prep', servings: Number(t.servings) || 4, memo: t.memo || '', ...(ings.length ? { ingredients: ings } : {}) }, t.id);
+      return openBatch(null, { menu: prepMenu(t.title), kind: PL.batchKind({ menu: prepMenu(t.title) }), servings: Number(t.servings) || 4, memo: t.memo || '', ...(ings.length ? { ingredients: ings } : {}) }, t.id);
     }
     case 'todo-date':
       F.d.date = todoDate(btn.dataset.val);
@@ -4083,6 +4105,9 @@ document.addEventListener('click', async (e) => {
       const p = S.getPurchase(btn.dataset.pid);
       const i = Number(btn.dataset.i);
       if (!p || !p.items || !p.items[i]) return;
+      if (p.items[i].done) return toast('이미 다 쓴 것으로 표시했어요');
+      // 재료 자세히 창에서 눌렀으면 창을 닫아요 (열린 채로 두면 한 번 더 눌러 되돌리기가 꼬여요)
+      if (sheet.open && sheet.contains(btn)) closeSheet();
       const before = structuredClone(p);
       const items = p.items.map((it, k) => (k === i ? { ...it, done: true, doneAt: T.today() } : it));
       S.upsert('purchases', { ...p, items });
@@ -4320,6 +4345,16 @@ view.addEventListener(
   'toggle',
   (e) => {
     const d = e.target;
+    if (d.matches && d.matches('details[data-keep]')) {
+      const k = d.dataset.keep;
+      if (keepOpen(k) !== d.open) {
+        const ko = { ...(S.getSettings().keepOpen || {}) };
+        if (d.open) ko[k] = true;
+        else delete ko[k];
+        S.setSettings({ keepOpen: ko });
+      }
+      return;
+    }
     // 만들어 둔 음식 종류(밀프랩·반찬·국·찌개) 묶음
     if (d.matches && d.matches('details[data-bfold]')) {
       const k = d.dataset.bfold;
@@ -4444,9 +4479,9 @@ function endDrag(drop) {
   const next = { ...t, date };
   if (when) next.when = when;
   else delete next.when;
-  S.upsert('todos', next);
-  // 옮긴 묶음이 접혀 있으면 펼쳐서 바로 보이게 해요
+  // 옮긴 묶음이 접혀 있으면 펼쳐서 바로 보이게 해요 (저장하면 바로 다시 그려서, 펼침 상태를 먼저 적어요)
   if (!isOpen(d.over)) S.setSettings({ todoFold: { ...todoFold(), [d.over]: true } });
+  S.upsert('todos', next);
   const day = date ? (date === T.today() ? '오늘' : date === T.addDays(T.today(), 1) ? '내일' : T.shortDay(date)) : '날짜 없음';
   const label = when !== curWhen ? `${date === (t.date || '') ? '' : `${day} `}${PL.whenLabel(when) || '언제든'}` : day;
   undoToast(`${PL.withRo(label)} 옮겼어요`, () => {

@@ -350,3 +350,10 @@ test('채소처럼 적게 든 영양소도 알려 줘요 (연한 표시)', () =>
   assert.equal(N.macroInfo('닭가슴살').strong, true);
   assert.equal(N.macroInfo('알 수 없는 것'), null);
 });
+
+test('소스·양념·음료는 채소·고기 이름이 들어 있어도 가공식품이에요', () => {
+  for (const n of ['고추장', '토마토케첩', '딸기잼', '사과주스', '사과식초', '치킨스톡', '닭육수', '새우젓', '멸치액젓', '고춧가루', '카레가루', '벌꿀'])
+    assert.equal(N.foodGroup(n), 'proc', n);
+  // 반대로 재료는 그대로
+  for (const [n, k] of [['꿀고구마', 'veg'], ['밀가루', 'grain'], ['청양고추', 'veg'], ['닭가슴살', 'meat'], ['새우', 'meat'], ['멸치', 'meat']]) assert.equal(N.foodGroup(n), k, n);
+});

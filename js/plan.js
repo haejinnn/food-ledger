@@ -279,13 +279,28 @@ export function addToShop(name, today, list = todos()) {
 // ---- 밀프랩 재료: 냉장고에 있는 것과 사야 할 것 ----
 const norm = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
 /** 재료 이름에 맞는 냉장고 재료: 이름이 같거나 한쪽이 다른 쪽을 품으면 (예: 닭가슴살 ↔ 하림 닭가슴살 1kg) */
+// 낱말로 나눠요 (용량·숫자 덩어리는 빼요): '서울우유 1L' → ['서울우유'], '구운 계란 10구' → ['구운', '계란']
+const words = (x) =>
+  String(x || '')
+    .toLowerCase()
+    .split(/[\s,()[\]/·+×*_|-]+/)
+    .filter((w) => w && /[가-힣a-z]/.test(w) && !/^\d/.test(w));
+/**
+ * 같은 재료인지: 이름이 같거나(띄어쓰기 무시), 한쪽 이름이 다른 쪽 낱말의 끝에 붙어 있을 때
+ * (우유 ↔ 서울우유 1L ○, 닭가슴살 ↔ 하림 닭가슴살 1kg ○, 마늘 ↔ 깐마늘 ○, 고추 ↔ 고추장 ×, 파 ↔ 양파 ×)
+ */
+export function sameFood(a, b) {
+  const x = norm(a);
+  const y = norm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  // 한 글자 이름(무·파)은 낱말이 통째로 같을 때만, 두 글자 이상은 낱말 끝에 붙어 있어도 같아요
+  const tail = (name, part) => words(name).some((w) => w === part || (part.length >= 2 && w.endsWith(part)));
+  return tail(a, y) || tail(b, x);
+}
 export function findLots(name, lots = pantry()) {
-  const n = norm(name);
-  if (!n) return [];
-  return lots.filter((l) => {
-    const m = norm(l.name);
-    return m === n || (n.length >= 2 && m.includes(n)) || (m.length >= 2 && n.includes(m));
-  });
+  if (!norm(name)) return [];
+  return lots.filter((l) => sameFood(name, l.name));
 }
 
 /**
@@ -319,7 +334,11 @@ export function shopMatches(purchase, list = todos(), skipId = null) {
   const bought = names.map((name) => ({ name }));
   const used = new Set(); // 산 품목 하나는 장보기 품목 하나만 체크해요 (날짜가 빠른 목록부터)
   const out = [];
-  const shops = list.filter((t) => !t.done && !t.deleted && t.kind === 'shop' && t.id !== skipId && Array.isArray(t.items)).sort(byDate);
+  // 매주 반복하는 장보기를 끝내면 다음 회차가 바로 생겨요. 그건 이번 장보기와 상관없어서 빼요
+  const nextCopies = new Set(list.filter((t) => t.done && t.nextId).map((t) => t.nextId));
+  const shops = list
+    .filter((t) => !t.done && !t.deleted && t.kind === 'shop' && t.id !== skipId && !nextCopies.has(t.id) && Array.isArray(t.items))
+    .sort(byDate);
   for (const t of shops) {
     if (t.createdAt && purchase.date && purchase.date < ymdOf(t.createdAt)) continue;
     const checked = [];
