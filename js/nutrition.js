@@ -247,15 +247,23 @@ const MENU_RULES = [
   [/(맥도날드|버거킹|롯데리아|맘스터치|노브랜드버거|빅맥|와퍼|쉑쉑)/, (t) => (/세트/.test(t) ? '햄버거세트' : '햄버거')],
 ];
 
-/** 메뉴 이름에 적힌 양: 곱빼기 1.5, '2줄·2개·2인분·2잔' 그 숫자, '반 그릇'은 0.5 (모르면 1) */
+/** '1/3' → 0.333, '1.5' → 1.5, '반' → 0.5 */
+const amtNum = (s) => {
+  if (s === '반') return 0.5;
+  const [a, b] = String(s).split('/');
+  const n = b ? Number(a) / Number(b) : Number(a);
+  return n > 0 ? n : 0;
+};
+
+/** 메뉴 이름에 적힌 양: 곱빼기 1.5, '2줄·2개·2인분·2잔·1/2그릇' 그 숫자, '반 그릇'은 0.5 (모르면 1) */
 export function menuQuantity(text, dish) {
   const t = String(text || '');
   if (/곱빼기/.test(t)) return 1.5;
-  const m = t.match(/(\d+(?:\.\d+)?)\s*(줄|개|인분|그릇|잔|조각|공기|접시|마리|장|캔|병|봉|컵)/);
+  const m = t.match(/(\d+(?:\.\d+)?(?:\/\d+)?)\s*(줄|개|인분|그릇|잔|조각|공기|접시|마리|장|캔|병|봉|컵)/);
   if (m) {
-    let n = parseFloat(m[1]);
+    let n = amtNum(m[1]);
     if (m[2] === '마리' && dish && /반 마리/.test(dish.unit)) n *= 2; // 치킨은 '반 마리'가 1인분
-    return Math.max(0.5, Math.min(10, n));
+    return Math.round(Math.max(0.2, Math.min(10, n)) * 10) / 10;
   }
   if (/(^|\s)반\s*(그릇|공기|인분|접시)?(\s|$)/.test(t)) return 0.5;
   return 1;
@@ -298,11 +306,63 @@ export function autoDishes(menu) {
         break;
       }
   }
-  if (!dishes.length) return [];
+  if (!dishes.length) return menuIngredients(text);
   const out = dishes.map((d) => ({ name: d.name, amt: dishes.length === 1 ? menuQuantity(text, d) : 1 }));
   // 백반·정식이면 공기밥도 (밥이 이미 들어간 음식이면 빼고)
   if (/백반|정식/.test(text) && !dishes.some((d) => /밥/.test(d.name))) out.push({ name: '공기밥', amt: 1 });
   return out;
+}
+
+// ---- 메뉴 이름이 재료 이름 + 양일 때: '아보카도 1/3컵', '바나나 1개, 우유 200ml', '닭가슴살 150g' ----
+// 음식으로 못 찾았을 때만, 양을 뺀 이름이 재료 표(또는 내가 적어 둔 음식)와 똑같은 것만 골라요.
+// '닭가슴살 덮밥'처럼 다른 말이 붙어 있으면 고르지 않아요.
+const AMT_RE = /(\d+(?:\.\d+)?(?:\/\d+)?|반)\s*(kg|g|ml|l|큰술|큰스푼|밥숟가락|숟가락|스푼|작은술|티스푼|컵|개|알|쪽|조각|장|송이|줄|모|봉지?|팩|캔)(?![a-z])/i;
+function exactFood(name) {
+  const q = norm(name);
+  if (!q) return null;
+  const mine = foods().find((x) => norm(x.name) === q);
+  if (mine) return { ...mine, kind: 'custom' };
+  return INGREDIENTS.find((r) => norm(r.name) === q || r.alias.some((a) => norm(a) === q)) || null;
+}
+/** 재료 하나와 적힌 양 → 더한 재료 한 줄 {name, ing: true, g} 또는 {n} */
+function ingPortion(food, n, unit) {
+  const name = food.name;
+  if (!unit) return { name, ing: true, ...defaultPortion(food) };
+  const u = unit.toLowerCase();
+  const byEa = food.kind === 'custom' && food.per === 'ea';
+  let g;
+  if (u === 'kg') g = n * 1000;
+  else if (u === 'g' || u === 'ml') g = n;
+  else if (u === 'l') g = n * 1000;
+  else if (/큰술|큰스푼|숟가락|^스푼/.test(u)) g = n * 15;
+  else if (/작은술|티스푼/.test(u)) g = n * 5;
+  else if (u === '컵') g = n * (foodGroup(name) === 'veg' ? 150 : 200); // 한 컵 200ml, 썬 채소·과일은 150g쯤
+  else {
+    // 개·알·쪽·조각 같은 개수
+    if (byEa) return { name, ing: true, n: Math.max(1, Math.round(n)) };
+    g = n * (Number(food.ea) || 100);
+  }
+  if (byEa) return { name, ing: true, n: 1 };
+  return { name, ing: true, g: Math.max(1, Math.round(g)) };
+}
+export function menuIngredients(menu) {
+  const out = [];
+  for (const part of String(menu || '').split(/\s*[,+·&]\s*|\s+(?:와|과|랑|하고)\s+/)) {
+    let name = part;
+    let n = 1;
+    let unit = '';
+    const m = part.match(AMT_RE);
+    if (m) {
+      n = amtNum(m[1]);
+      unit = m[2] || '';
+      name = part.slice(0, m.index) + ' ' + part.slice(m.index + m[0].length);
+    }
+    name = name.replace(/약|정도|쯤/g, ' ').trim();
+    const food = n > 0 ? exactFood(name) : null;
+    if (!food || out.some((x) => x.name === food.name)) continue;
+    out.push(ingPortion(food, n, unit));
+  }
+  return out.slice(0, 5);
 }
 
 export function searchDishes(text, limit = 8) {

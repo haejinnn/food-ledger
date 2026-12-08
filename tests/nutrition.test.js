@@ -246,6 +246,22 @@ test('메뉴의 양 읽기', () => {
   assert.equal(N.menuQuantity('마라탕 2단계'), 1); // 단계는 양이 아니에요
   assert.equal(N.menuQuantity('반미'), 1);
   assert.equal(N.menuQuantity('김밥 30줄'), 10); // 너무 많으면 10까지
+  assert.equal(N.menuQuantity('비빔밥 1/2그릇'), 0.5); // 분수도 읽어요
+});
+
+test('메뉴 이름이 재료 + 양이면 재료로 넣어요 (아보카도 1/3컵)', () => {
+  freshUser();
+  const pick = (m) => N.autoDishes(m).map((x) => `${x.name}${x.ing ? ':' + (x.g ? x.g + 'g' : x.n + '개') : ''}`).join('+');
+  assert.equal(pick('아보카도 1/3컵'), '아보카도:50g'); // 한 컵 150g(썬 과일)의 1/3
+  assert.equal(pick('아보카도 반개'), '아보카도:75g'); // 1개 150g
+  assert.equal(pick('아보카도'), '아보카도:150g'); // 양이 없으면 1개
+  assert.equal(pick('닭가슴살 150g'), '닭가슴살:150g');
+  assert.equal(pick('바나나 1개, 우유 200ml'), `바나나:${N.findFood('바나나').ea}g+우유:200g`);
+  assert.equal(pick('땅콩버터 1큰술'), '땅콩버터:15g');
+  assert.equal(pick('닭가슴살 덮밥'), ''); // 다른 말이 붙으면 여전히 고르지 않아요
+  assert.equal(pick('아보카도 토스트'), '아보카도토스트'); // 음식이 있으면 음식이 먼저
+  const n = N.mealNutr({ menu: '아보카도 1/3컵', dishes: N.autoDishes('아보카도 1/3컵') }).n;
+  assert.equal(n.kcal, 80);
 });
 
 test('재료 찾기: 뒤에 붙은 중심 낱말을 먼저, 중간에 든 짧은 이름은 고르지 않아요', () => {
@@ -356,4 +372,16 @@ test('소스·양념·음료는 채소·고기 이름이 들어 있어도 가공
     assert.equal(N.foodGroup(n), 'proc', n);
   // 반대로 재료는 그대로
   for (const [n, k] of [['꿀고구마', 'veg'], ['밀가루', 'grain'], ['청양고추', 'veg'], ['닭가슴살', 'meat'], ['새우', 'meat'], ['멸치', 'meat']]) assert.equal(N.foodGroup(n), k, n);
+});
+
+test('아보카도: 재료와 아보카도 음식이 메뉴 이름으로 잡혀요', () => {
+  freshUser();
+  assert.equal(N.findFood('하스 아보카도').name, '아보카도');
+  assert.equal(N.findFood('냉동 아보카도 다이스 500g').name, '아보카도');
+  const pick = (m) => N.autoDishes(m).map((x) => x.name).join(',');
+  assert.equal(pick('연어 아보카도 덮밥'), '연어아보카도덮밥');
+  assert.equal(pick('아보카도 명란 비빔밥'), '명란아보카도비빔밥');
+  assert.equal(pick('아보카도 토스트'), '아보카도토스트');
+  assert.equal(pick('과카몰리'), '과카몰리');
+  assert.equal(pick('연어덮밥'), '연어덮밥'); // 원래 있던 음식은 그대로
 });
