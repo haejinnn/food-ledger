@@ -346,3 +346,73 @@ test('같은 날·같은 때 안에서는 종류순, 종류별 남은 수', () =
   assert.deepEqual(today.map((t) => t.id), ['p', 's', 'e', 'pm']);
   assert.deepEqual(PL.kindCounts(list).map((c) => `${c.kind}:${c.n}`), ['prep:2', 'ready:0', 'shop:1', 'etc:1']);
 });
+
+test('끝낸 일: 끝낸 시각과 예정일 비교', () => {
+  const at = (d, h, m) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8), h, m).getTime();
+  // TODAY = 2026-12-09
+  assert.deepEqual(PL.doneLabel({ date: TODAY, doneAt: at(TODAY, 14, 32) }, TODAY), { when: '오늘 14:32', diff: '' });
+  assert.deepEqual(PL.doneLabel({ date: '2026-12-07', doneAt: at('2026-12-08', 9, 5) }, TODAY), { when: '어제 09:05', diff: '하루 늦게' });
+  assert.deepEqual(PL.doneLabel({ date: '2026-12-12', doneAt: at('2026-12-05', 18, 0) }, TODAY), { when: '12.05 토 18:00', diff: '7일 일찍' });
+  assert.deepEqual(PL.doneLabel({ date: '2026-12-07', doneAt: at(TODAY, 8, 0) }, TODAY).diff, '이틀 늦게');
+  assert.deepEqual(PL.doneLabel({ date: '', doneAt: at(TODAY, 8, 0) }, TODAY).diff, ''); // 날짜 없는 일
+  assert.deepEqual(PL.doneLabel({ date: TODAY }, TODAY), { when: '', diff: '' }); // 끝낸 시각이 없으면 비워요
+});
+
+test('끝낸 일: 오늘 · 어제 · 이번 주 · 그 전으로 묶고 최근 것부터', () => {
+  const at = (d, h) => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8), h).getTime();
+  const done = [
+    { title: '그전', doneAt: at('2026-11-20', 9) },
+    { title: '오늘 아침', doneAt: at(TODAY, 8) },
+    { title: '오늘 저녁', doneAt: at(TODAY, 20) },
+    { title: '어제', doneAt: at('2026-12-08', 12) },
+    { title: '이번 주', doneAt: at('2026-12-04', 12) },
+  ];
+  assert.deepEqual(
+    PL.doneGroups(done, TODAY).map((g) => [g.label, g.items.map((t) => t.title)]),
+    [
+      ['오늘', ['오늘 저녁', '오늘 아침']],
+      ['어제', ['어제']],
+      ['이번 주', ['이번 주']],
+      ['그 전', ['그전']],
+    ],
+  );
+});
+
+test('끝낸 시각 칸: datetime-local 값과 시각을 서로 바꿔요', () => {
+  const ms = new Date(2026, 11, 8, 7, 5).getTime();
+  assert.equal(PL.toLocalInput(ms), '2026-12-08T07:05');
+  assert.equal(PL.fromLocalInput('2026-12-08T07:05'), ms);
+  assert.equal(PL.fromLocalInput(''), 0);
+  assert.equal(PL.toLocalInput(0), '');
+});
+
+test('예전에 만든 음식: 메뉴 이름으로 그때 쓴 재료를 찾아요', () => {
+  const list = [
+    { id: 'b1', menu: '카레', date: '2026-11-20', servings: 4, ingredients: [{ name: '감자' }, { name: '당근' }, { name: '카레가루' }] },
+    { id: 'b2', menu: '카레', date: '2026-12-01', servings: 4, ingredients: [{ name: '감자' }, { name: '양파' }, { name: '감자' }, { name: '' }] },
+    { id: 'b3', menu: '닭가슴살 카레', date: '2026-12-05', servings: 4, ingredients: [{ name: '닭가슴살' }] },
+    { id: 'm1', menu: '된장찌개', date: '2026-12-06', type: 'home', ingredients: [{ name: '두부' }, { name: '애호박' }] },
+    { id: 'm2', menu: '김치볶음밥', date: '2026-12-07', type: 'home', ingredients: [] },
+  ];
+  // 이름이 같은 것 중 최근 것, 같은 재료는 한 번만
+  const r = PL.pastRecipe('카레', { list });
+  assert.equal(r.id, 'b2');
+  assert.deepEqual(r.names, ['감자', '양파']);
+  // 이름이 같은 게 없으면 한쪽이 다른 쪽을 품는 것
+  assert.equal(PL.pastRecipe('된장찌개 끓이기', { list }).id, 'm1');
+  // 지금 고치는 기록은 빼고, 재료가 없는 기록·짧은 이름은 찾지 않아요
+  assert.equal(PL.pastRecipe('카레', { list, exceptId: 'b2' }).id, 'b1');
+  assert.equal(PL.pastRecipe('김치볶음밥', { list }), null);
+  assert.equal(PL.pastRecipe('밥', { list }), null);
+});
+
+test('만들어 둔 음식 종류: 적어 둔 값, 없으면 이름으로 짐작', () => {
+  assert.equal(PL.batchKind({ menu: '어묵볶음', kind: 'prep' }), 'prep');
+  assert.equal(PL.batchKind({ menu: '어묵볶음' }), 'side');
+  assert.equal(PL.batchKind({ menu: '닭가슴살 볶음밥' }), 'prep');
+  assert.equal(PL.batchKind({ menu: '김치찌개' }), 'soup');
+  assert.equal(PL.batchKind({ menu: '소고기 미역국' }), 'soup');
+  assert.equal(PL.batchKind({ menu: '시금치나물' }), 'side');
+  assert.equal(PL.batchKind({ menu: '카레' }), 'prep');
+  assert.equal(PL.batchKind({ menu: '닭가슴살' }), 'prep');
+});

@@ -318,3 +318,26 @@ test('고른 음식 양은 0.2씩 바뀌고 소수 한 자리로 맞춰요', () 
   for (let i = 0; i < 7; i++) a = N.stepDishAmt(a, 1);
   assert.equal(a, 2.4);
 });
+
+test('냉장고 재료 종류: 이름으로 짐작하고, 적어 둔 값이 먼저예요', () => {
+  const cases = {
+    양파: 'veg', 대파: 'veg', '무 1kg': 'veg', 사과: 'veg', 배추김치: 'veg', '새송이버섯': 'veg',
+    '하림 닭가슴살 1kg': 'meat', 삼겹살: 'meat', 계란: 'meat', 고등어: 'meat', 새우: 'meat',
+    '서울우유 1L': 'dairy', 두부: 'dairy', 체다치즈: 'dairy', 아몬드브리즈: 'dairy',
+    쌀: 'grain', 식빵: 'grain', 소면: 'grain', 밀가루: 'grain', 떡: 'grain',
+    '참치캔': 'proc', '부산어묵': 'proc', 신라면: 'proc', 스팸: 'proc', 간장: 'proc', 카레가루: 'proc', 떡갈비: 'proc', 올리브유: 'proc',
+  };
+  for (const [name, want] of Object.entries(cases)) assert.equal(N.foodGroup(name), want, name);
+  assert.equal(N.foodGroup('양파', 'proc'), 'proc'); // 고쳐 둔 종류가 먼저
+  assert.equal(N.groupLabel('meat'), '고기·생선·달걀');
+});
+
+test('탄단지 표시: 많이 든 영양소가 꽤 많을 때만', () => {
+  assert.equal(N.macroTag('닭가슴살'), 'p');
+  assert.equal(N.macroTag('계란'), 'p');
+  assert.equal(N.macroTag('두부'), 'p');
+  assert.equal(N.macroTag('쌀'), 'c');
+  assert.equal(N.macroTag('올리브유'), 'f');
+  assert.equal(N.macroTag('양파'), ''); // 채소는 어느 것도 많지 않아요
+  assert.equal(N.macroTag('알 수 없는 것'), '');
+});

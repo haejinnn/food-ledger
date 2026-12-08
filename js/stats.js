@@ -267,7 +267,7 @@ export function pantryAll() {
       if (!name) continue;
       const s = parseSize(it.size);
       const amount = s ? s.amount : 1;
-      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done && !it.doneAt ? 0 : amount, used: 0, uses: [], done: !!it.done, doneAt: it.doneAt || '', loc: it.loc || '', exp: it.exp || '', price: Number(it.price) || 0, stock: !!p.stock, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
+      lots.push({ name, kind: s ? s.kind : 'pt', unit: s && s.kind === 'ea' ? s.unit : '', amount, left: it.done && !it.doneAt ? 0 : amount, used: 0, uses: [], done: !!it.done, doneAt: it.doneAt || '', loc: it.loc || '', exp: it.exp || '', cat: it.cat || '', price: Number(it.price) || 0, stock: !!p.stock, date: p.date, store: p.store || '', size: it.size || '', pid: p.id, i });
     }
   // 집밥 재료와 대량 조리 재료를 날짜순으로 빼요 (대량 조리로 먹은 끼니는 재료가 없어서 두 번 빠지지 않아요)
   const bset = new Set(batches().map((b) => b.id));
@@ -316,6 +316,7 @@ export const PANTRY_SORTS = [
   ['name', '이름순'],
   ['left', '남은 양 적은 순'],
   ['used', '많이 쓴 순'],
+  ['group', '종류별'],
 ];
 const leftRatio = (l) => (l.amount ? l.left / l.amount : 1);
 /** 오래된 것 = 산 지 7일 이상, 거의 다 씀 = 20% 이하 남음 */
@@ -327,6 +328,8 @@ export function pantryView(lots, { filter = 'all', sort = 'old' } = {}) {
     name: (a, b) => a.name.localeCompare(b.name, 'ko') || b.age - a.age,
     left: (a, b) => leftRatio(a) - leftRatio(b) || b.age - a.age,
     used: (a, b) => (b.used || 0) / (b.amount || 1) - (a.used || 0) / (a.amount || 1) || b.age - a.age,
+    // 종류별: 화면에서 붙인 종류 순서(fgi)대로, 같은 종류 안에서는 오래된 순
+    group: (a, b) => (a.fgi ?? 9) - (b.fgi ?? 9) || b.age - a.age || a.name.localeCompare(b.name, 'ko'),
   };
   return f.sort(by[sort] || by.old);
 }

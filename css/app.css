@@ -871,3 +871,44 @@ li.todo.drag-src { opacity: .35; }
 .wcnt { font-size: var(--t-xs); color: var(--muted); font-weight: 500; }
 .when-sec.split .list { border-left: 4px solid var(--wfg); }
 .when-sec.split:not(.is-empty), .todo-groups.dragging .when-sec { margin-bottom: 10px; }
+
+/* 끝낸 일: 날짜별 소제목 */
+.done-group .done-h { margin: 10px 4px 6px; font-size: var(--t-xs); font-weight: 700; color: var(--muted); }
+.done-group .done-h:first-of-type { margin-top: 2px; }
+.todo-form label small { font-weight: 400; margin-left: 4px; }
+
+/* 예전에 만든 음식의 재료 추천 */
+.pill.recipe-all { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.recipe-hint:empty { display: none; }
+.recipe-hint { margin-top: 8px; }
+/* 만들어 둔 음식: 종류별 접기 */
+.batch-group .pantry { margin-top: 2px; }
+.batch-group[open] { margin-bottom: 8px; }
+.batch-group .cnt { font-size: var(--t-xs); }
+
+/* 냉장고 재료 종류: 색 띠·색 점, 탄단지 작은 표시 */
+.fg-veg { --fg: #3E8E5A; }
+.fg-meat { --fg: #C8553D; }
+.fg-dairy { --fg: #3D7CC9; }
+.fg-grain { --fg: #C9971E; }
+.fg-proc { --fg: #8A5CC2; }
+.fg-etc { --fg: #9A968C; }
+.fg-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fg, #9A968C); margin-right: 6px; vertical-align: 1px; }
+.pantry li.fg { box-shadow: inset 4px 0 0 var(--fg); padding-left: 16px; }
+.pantry-rows li.fg { box-shadow: inset 3px 0 0 var(--fg); }
+.pantry-grid li.fg { box-shadow: inset 0 4px 0 var(--fg); }
+.iconlot.fg { box-shadow: inset 0 3px 0 var(--fg); }
+.mtag { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 6px; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 2px; color: #fff; flex: none; }
+.mt-c { background: var(--m-c); }
+.mt-p { background: var(--m-p); }
+.mt-f { background: var(--m-f); }
+.fg-chips { margin-top: 8px; }
+.fg-pill { display: inline-flex; align-items: center; }
+.fg-pill[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: #fff; }
+.fg-pill[aria-pressed="true"] .fg-dot { background: #fff; }
+.mt-pill { display: inline-flex; align-items: center; gap: 4px; }
+.mt-pill .mtag { margin-left: 0; }
+.fg-h { list-style: none; display: flex; align-items: center; font-size: var(--t-xs); font-weight: 700; color: var(--fg); padding: 10px 2px 2px; background: none !important; border: 0 !important; box-shadow: none !important; min-height: 0 !important; grid-column: 1 / -1; }
+.pantry-rows li.fg-h + li { border-top: 0; }
+.fg-seg .chip { display: inline-flex; align-items: center; justify-content: center; font-size: var(--t-xs); white-space: nowrap; padding: 0 4px; }
+.fg-seg .chip .fg-dot { margin-right: 4px; }

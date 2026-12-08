@@ -1,6 +1,6 @@
 // 준비할 일(밀프랩·손질·장보기)을 날짜별로 묶고, 미리 해 두면 좋은 일을 추천합니다.
-import { todos, TODO_KINDS } from './store.js';
-import { addDays, parse, pantry, openBatches, DOW as DOW_NAMES } from './stats.js';
+import { todos, TODO_KINDS, batches, meals } from './store.js';
+import { addDays, parse, pantry, openBatches, shortDay, DOW as DOW_NAMES } from './stats.js';
 
 // 하루 안에서는 아침 → 언제든 → 저녁 순서
 export const WHEN = [['', '언제든'], ['am', '아침'], ['pm', '저녁']];
@@ -88,6 +88,57 @@ export function groupDate(key, today, current = '') {
   if (key === 'later') return current > week ? current : addDays(today, 7);
   if (key === 'someday') return '';
   return null;
+}
+
+// ---- 끝낸 일: 언제 끝냈는지 ----
+const hm = (ms) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+const dayOf = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const dayWord = (n, tail) => (n === 1 ? `하루 ${tail}` : n === 2 ? `이틀 ${tail}` : `${n}일 ${tail}`);
+
+/**
+ * 끝낸 시각과 예정일 비교: { when: '오늘 14:32' | '어제 18:20' | '12.05 토 14:32', diff: '하루 늦게' | '이틀 일찍' | '' }
+ * 예정일에 끝냈거나 날짜 없는 일은 diff가 비어요.
+ */
+export function doneLabel(t, today) {
+  if (!t || !t.doneAt) return { when: '', diff: '' };
+  const day = dayOf(t.doneAt);
+  const when = day === today ? `오늘 ${hm(t.doneAt)}` : day === addDays(today, -1) ? `어제 ${hm(t.doneAt)}` : `${shortDay(day)} ${hm(t.doneAt)}`;
+  let diff = '';
+  if (t.date) {
+    const n = Math.round((parse(day) - parse(t.date)) / 86400000);
+    if (n > 0) diff = dayWord(n, '늦게');
+    else if (n < 0) diff = dayWord(-n, '일찍');
+  }
+  return { when, diff };
+}
+
+/** 끝낸 일을 오늘 · 어제 · 이번 주(지난 7일) · 그 전으로 묶어요 (최근에 끝낸 것부터) */
+export function doneGroups(done, today) {
+  const yest = addDays(today, -1);
+  const week = addDays(today, -6);
+  const groups = [
+    ['today', '오늘', (d) => d === today],
+    ['yesterday', '어제', (d) => d === yest],
+    ['week', '이번 주', (d) => d < yest && d >= week],
+    ['before', '그 전', (d) => d < week || d > today],
+  ];
+  const sorted = [...done].sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  return groups
+    .map(([key, label, fn]) => ({ key, label, items: sorted.filter((t) => fn(t.doneAt ? dayOf(t.doneAt) : '0000-00-00')) }))
+    .filter((g) => g.items.length);
+}
+
+/** datetime-local 칸 값 ↔ 시각(ms) */
+export const toLocalInput = (ms) => (ms ? `${dayOf(ms)}T${hm(ms)}` : '');
+export function fromLocalInput(v) {
+  const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : 0;
 }
 
 /** 홈 화면에 보여 줄 할 일: 끝내지 않은 일 중 모레까지 할 일과 날짜 없는 일 */
@@ -333,6 +384,52 @@ export function prepNeeds(list = todos(), lots = pantry()) {
         out.push({ name: x.name, from: t.id, title: t.title });
       }
   return out;
+}
+
+// ---- 예전에 만든 음식의 재료 ----
+/**
+ * 메뉴 이름으로 예전에 만든 기록(대량 조리·집밥)을 찾아 그때 쓴 재료를 돌려줘요.
+ * 이름이 같으면 먼저, 아니면 한쪽이 다른 쪽을 품는 것(카레 ↔ 닭가슴살 카레). 같으면 최근 것.
+ * 만들어 둔 음식으로 먹은 끼니(곁들인 것만 적힘)는 빼요.
+ * @returns {{ id, menu, date, ingredients, names } | null}
+ */
+export function pastRecipe(menu, { list = null, exceptId = null } = {}) {
+  const n = norm(menu);
+  if (n.length < 2) return null;
+  const recs = list || [...batches(), ...meals().filter((m) => m.type === 'home' && !m.batchId)];
+  const score = (r) => {
+    const m = norm(r.menu);
+    if (m.length < 2) return 0;
+    return m === n ? 2 : n.includes(m) || m.includes(n) ? 1 : 0;
+  };
+  const hits = recs
+    .filter((r) => r.id !== exceptId && !r.deleted && Array.isArray(r.ingredients) && r.ingredients.some((g) => (g.name || '').trim()))
+    .map((r) => ({ r, s: score(r) }))
+    .filter((x) => x.s)
+    .sort((a, b) => b.s - a.s || ((a.r.date || '') < (b.r.date || '') ? 1 : (a.r.date || '') > (b.r.date || '') ? -1 : 0));
+  if (!hits.length) return null;
+  const r = hits[0].r;
+  const ingredients = r.ingredients.filter((g) => (g.name || '').trim());
+  return { id: r.id, menu: r.menu, date: r.date || '', ingredients, names: [...new Set(ingredients.map((g) => g.name.trim()))] };
+}
+
+// ---- 만들어 둔 음식 종류: 밀프랩 · 반찬 · 국·찌개 ----
+export const BATCH_KINDS = [
+  ['prep', '밀프랩'],
+  ['side', '반찬'],
+  ['soup', '국·찌개'],
+];
+const MEAL_RE = /밥|덮밥|도시락|카레|파스타|면$|볶음면|리조또|샌드위치|밀프랩|부리또|오트밀/;
+const SOUP_RE = /국$|국\s|찌개|탕$|전골|스프|수프|미역국|곰탕/;
+const SIDE_RE = /볶음|무침|조림|나물|장아찌|김치|깍두기|전$|부침|멸치|진미채|계란말이|어묵|샐러드|피클|절임|젓갈|잡채|쌈장|장조림/;
+/** 만들어 둔 음식의 종류: 적어 둔 값 → 이름으로 짐작 (볶음밥은 밀프랩, 어묵볶음은 반찬) */
+export function batchKind(b) {
+  if (b && BATCH_KINDS.some(([k]) => k === b.kind)) return b.kind;
+  const m = String((b && b.menu) || '');
+  if (MEAL_RE.test(m)) return 'prep';
+  if (SOUP_RE.test(m)) return 'soup';
+  if (SIDE_RE.test(m)) return 'side';
+  return 'prep';
 }
 
 /**

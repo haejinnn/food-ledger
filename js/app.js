@@ -655,7 +655,12 @@ function todoItem(t, drag = false) {
   const bits = [PL.kindLabel(t.kind)];
   if (t.kind === 'prep' && Number(t.servings)) bits.push(`${Number(t.servings)}끼`);
   const wl = PL.whenLabel(t.when);
-  if (t.date) bits.push(wl ? `${dueLabel(t.date)} ${wl}` : dueLabel(t.date));
+  if (t.done) {
+    // 끝낸 일은 '지남' 대신 언제 끝냈는지와 예정보다 늦었는지·일렀는지를 보여 줘요
+    const dl = PL.doneLabel(t, T.today());
+    if (dl.when) bits.push(`${dl.when} 끝냄`);
+    if (dl.diff) bits.push(dl.diff);
+  } else if (t.date) bits.push(wl ? `${dueLabel(t.date)} ${wl}` : dueLabel(t.date));
   else if (wl) bits.push(wl);
   const pg = PL.shopProgress(t);
   const isShop = t.kind === 'shop';
@@ -743,6 +748,14 @@ function whenZones(items, drag) {
   }).join('');
 }
 
+// 끝낸 일: 오늘 · 어제 · 이번 주 · 그 전으로 나눠 최근에 끝낸 것부터
+function doneSection(done) {
+  const groups = PL.doneGroups(done, T.today());
+  return `<details class="todo-group done-group" data-fold="done" ${isOpen('done') ? 'open' : ''}><summary><span>끝낸 일</span><span class="cnt">${done.length}</span></summary>${groups
+    .map((g) => `<h3 class="done-h">${g.label}</h3><ul class="list todos">${g.items.map((t) => todoItem(t)).join('')}</ul>`)
+    .join('')}</details>`;
+}
+
 function todoBody() {
   const everything = S.todos();
   const counts = PL.kindCounts(everything).filter((c) => c.n);
@@ -778,7 +791,7 @@ function todoBody() {
     }</div>
     ${openCount > 0 ? '<p class="hint tiny">왼쪽 손잡이(⋮⋮)를 끌어 다른 날로 옮길 수 있어요.</p>' : ''}
     ${all.filter((g) => g.items.length || PL.DROP_KEYS.includes(g.key)).map((g) => todoGroup(g.key, g.label, g.items, true)).join('')}
-    ${done.length ? todoGroup('done', '끝낸 일', done) : ''}
+    ${done.length ? doneSection(done) : ''}
   </div>`
       : ''
   }
@@ -841,6 +854,12 @@ function openTodo(id, preset = {}) {
       <p class="hint" id="td-stock" role="status"></p>
       <label class="td-line td-toshop" id="td-toshop-f" hidden><span>없는 재료 <b id="td-toshop-n">0</b>개 장보기에도 넣기 <small>저장할 때</small></span><input type="checkbox" id="td-toshop" data-action="td-toshop"></label>
     </div>
+    ${
+      d.done
+        ? `<div class="field"><label for="td-done-at">끝낸 날짜·시각 <small class="muted">늦게 체크했으면 고쳐 주세요</small></label>
+      <input id="td-done-at" type="datetime-local" class="input" data-f="doneAt" value="${esc(PL.toLocalInput(d.doneAt))}" max="${esc(PL.toLocalInput(Date.now()))}"></div>`
+        : ''
+    }
     <div class="field td-repeat-f" role="group" aria-labelledby="td-rep-lbl"><span class="lbl" id="td-rep-lbl">반복 <small class="muted">끝내면 다음 날짜로 다시 생겨요</small></span>
       <div class="seg cols3">${[['', '안 함'], ['daily', '매일'], ['weekly', '요일 고르기']].map(([k, l]) => `<button type="button" class="chip" data-group="repeat" data-val="${k}">${l}</button>`).join('')}</div>
       <div class="dow-chips" id="td-days" aria-label="반복할 요일">${PL.WEEK_ORDER.map((n) => `<button type="button" class="dow" data-action="td-day" data-d="${n}" aria-pressed="false">${T.DOW[n]}</button>`).join('')}</div>
@@ -918,12 +937,19 @@ function renderShopEdit() {
     sum.textContent = prep && ps.length ? (need ? `냉장고에 ${ps.length - need}개 있고, ${need}개는 사야 해요` : '재료가 냉장고에 다 있어요') : '';
   }
   const have = new Set(d.items.map((it) => it.name));
-  const sugg = (prep ? PL.pantryNames(lots) : PL.lowItems(lots)).filter((n) => !have.has(n) && !(others && others.has(n)));
+  // 밀프랩: 예전에 같은 음식을 만든 적이 있으면 그때 재료를 먼저 추천해요 ('카레 만들어 두기' → 지난번 카레)
+  const recipe = prep ? PL.pastRecipe(prepMenu(d.title || '')) : null;
+  const rNames = recipe ? recipe.names.filter((n) => !have.has(n)) : [];
+  F.recipe = rNames.length ? rNames : null;
+  const sugg = (prep ? PL.pantryNames(lots) : PL.lowItems(lots)).filter((n) => !have.has(n) && !rNames.includes(n) && !(others && others.has(n)));
   const chip = (n, from = '') =>
     `<button type="button" class="pill sm" data-action="td-item-low" data-val="${esc(n)}"${from ? ` data-from="${esc(from)}"` : ''}>+ ${esc(n)}</button>`;
   // 장보기: 밀프랩에 적었는데 냉장고에 없고 아직 어느 장보기에도 없는 재료를 먼저 보여 줘요
   const needs = prep ? [] : PL.prepNeeds(S.todos(), lots).filter((x) => !have.has(x.name));
   $('#td-low', sheet).innerHTML =
+    (rNames.length
+      ? `<span class="muted small">지난번 ${esc(recipe.menu)}${recipe.date ? `(${T.shortDay(recipe.date)})` : ''} 재료</span><button type="button" class="pill sm recipe-all" data-action="td-recipe-all">모두 넣기 ${rNames.length}</button>${rNames.map((n) => chip(n)).join('')}`
+      : '') +
     (needs.length ? `<span class="muted small">밀프랩에 필요한 재료</span>${needs.map((x) => chip(x.name, x.from)).join('')}` : '') +
     (sugg.length ? `<span class="muted small">${prep ? '냉장고에 있는 재료' : '거의 다 쓴 재료'}</span>${sugg.map((n) => chip(n)).join('')}` : '');
   // 밀프랩: 없는 재료(아직 장보기에 없는 것)가 있으면 저장할 때 장보기에도 넣을지 물어봐요
@@ -1115,13 +1141,29 @@ function oldPantryNote() {
 }
 
 // ---------- 냉장고 ----------
+// 만들어 둔 음식은 밀프랩 · 반찬 · 국·찌개로 나눠 꺾쇠로 접을 수 있어요 (접은 상태는 이 기기에 기억)
+const batchFoldOpen = (k) => (S.getSettings().batchFold || {})[k] !== false;
 function batchSection() {
   const bs = T.openBatches();
+  const groups = PL.BATCH_KINDS.map(([k, label]) => ({ k, label, items: bs.filter((b) => PL.batchKind(b) === k) })).filter((g) => g.items.length);
   return `<section class="sec">
     <div class="section-h"><h2>만들어 둔 음식</h2><button class="link-btn" data-action="new-batch">+ 대량 조리 기록</button></div>
     ${
       bs.length
-        ? `<ul class="pantry">${bs
+        ? groups
+            .map(
+              (g) =>
+                `<details class="todo-group batch-group" data-bfold="${g.k}" ${batchFoldOpen(g.k) ? 'open' : ''}><summary><span>${g.label}</span><span class="cnt">${g.items.reduce((s, b) => s + b.info.left, 0)}끼 · ${g.items.length}가지</span></summary>${batchList(g.items)}</details>`,
+            )
+            .join('')
+        : `<p class="hint">카레·볶음밥처럼 한 번에 만들어 여러 끼 나눠 먹는 음식을 기록하면, 끼니마다 한 끼 몫만 계산돼요.</p>`
+    }
+    ${pastBatches()}
+  </section>`;
+}
+
+function batchList(bs) {
+  return `<ul class="pantry">${bs
             .map((b) => {
               const i = b.info;
               const age = i.age === 0 ? '오늘' : `${i.age}일 전`;
@@ -1137,11 +1179,7 @@ function batchSection() {
           </div>
         </li>`;
             })
-            .join('')}</ul>`
-        : `<p class="hint">카레·볶음밥처럼 한 번에 만들어 여러 끼 나눠 먹는 음식을 기록하면, 끼니마다 한 끼 몫만 계산돼요.</p>`
-    }
-    ${pastBatches()}
-  </section>`;
+            .join('')}</ul>`;
 }
 
 // 다 먹었거나 버린 음식: 최근 것만 접어서 보여 주고, 누르면 고치거나 다시 열 수 있어요
@@ -1167,7 +1205,18 @@ const PANTRY_VIEWS = [
   ['rows', '목록', 'list'],
   ['grid', '앨범', 'grid'],
 ];
-const pantryPrefs = () => ({ view: 'card', sort: 'old', filter: 'all', ...(S.getSettings().pantry || {}) });
+const pantryPrefs = () => ({ view: 'card', sort: 'old', filter: 'all', cat: 'all', ...(S.getSettings().pantry || {}) });
+
+// 재료 종류(색)와 탄단지(작은 글자): 채소·과일 초록, 고기·생선·달걀 빨강, 유제품·두부 파랑, 곡류·면·빵 노랑, 가공식품·소스 보라
+const MACRO_TAG = { c: '탄', p: '단', f: '지' };
+const MACRO_NAME = { c: '탄수화물', p: '단백질', f: '지방' };
+const tagLot = (l) => {
+  const fg = N.foodGroup(l.name, l.cat);
+  return { ...l, fg, fgi: N.FOOD_GROUPS.findIndex(([k]) => k === fg), mt: N.macroTag(l.name) };
+};
+const fgAttr = (l) => (l.fg ? `fg fg-${l.fg}` : '');
+const mtag = (l) => (l.mt ? `<span class="mtag mt-${l.mt}" title="${MACRO_NAME[l.mt]}이 많은 재료" aria-label="${MACRO_NAME[l.mt]}">${MACRO_TAG[l.mt]}</span>` : '');
+const fgDot = (l) => (l.fg ? `<span class="fg-dot" title="${N.groupLabel(l.fg)}" aria-hidden="true"></span>` : '');
 
 function lotAmount(l, withTotal = true) {
   return `${esc(T.amountText(l.left, l.kind, l.unit))}${withTotal && l.kind !== 'pt' ? ` <small>/ ${esc(T.amountText(l.amount, l.kind, l.unit))}</small>` : ''}`;
@@ -1182,9 +1231,9 @@ const doneBtn = (l, cls = 'btn ghost sm', label = '다 썼어요') =>
 
 const lotBtn = (l) => `data-action="lot-detail" data-pid="${esc(l.pid)}" data-i="${l.i}"`;
 function lotCard(l) {
-  return `<li class="${l.age >= 7 ? 'old' : ''}">
+  return `<li class="${l.age >= 7 ? 'old' : ''} ${fgAttr(l)}">
     <button class="pt-main plain" ${lotBtn(l)}>
-      <div class="row"><b class="nm">${esc(l.name)}</b><span class="num left">${lotAmount(l)}</span></div>
+      <div class="row"><b class="nm">${esc(l.name)}${mtag(l)}</b><span class="num left">${lotAmount(l)}</span></div>
       <div class="meter"><i style="width:${lotPct(l)}%"></i></div>
       <span class="meta">${lotAge(l)} · ${esc(l.stock ? '원래 있던 재료' : l.store || '구매처 없음')}${l.kind !== 'pt' ? ` · ${esc(usedText(l))}` : ''}${l.age >= 7 ? ' · <b class="warn">오래됨</b>' : ''}</span>
     </button>
@@ -1194,8 +1243,8 @@ function lotCard(l) {
 // 쓴 양 숫자: '4개 · 13%' (양을 모르는 재료는 –)
 const usedCell = (l) => (l.kind === 'pt' ? '–' : l.used > 0 ? `${esc(T.amountText(l.used, l.kind, l.unit))}<small class="used">${usedPct(l)}%</small>` : '0<small class="used">0%</small>');
 function lotRow(l) {
-  return `<li class="${l.age >= 7 ? 'old' : ''}">
-    <button class="nm plain" ${lotBtn(l)}>${esc(l.name)}</button>
+  return `<li class="${l.age >= 7 ? 'old' : ''} ${fgAttr(l)}">
+    <button class="nm plain" ${lotBtn(l)}>${fgDot(l)}${esc(l.name)}${mtag(l)}</button>
     <span class="num left">${lotAmount(l, false)}</span>
     <span class="num usedc">${usedCell(l)}</span>
     <span class="age">${lotAge(l)}</span>
@@ -1203,10 +1252,10 @@ function lotRow(l) {
   </li>`;
 }
 function lotTile(l) {
-  return `<li class="${l.age >= 7 ? 'old' : ''}">
+  return `<li class="${l.age >= 7 ? 'old' : ''} ${fgAttr(l)}">
     ${doneBtn(l, 'tile-done', svg(P.check, 14, 2.2))}
     <button class="tile-open plain" ${lotBtn(l)}>
-      <b class="nm">${esc(l.name)}</b>
+      <b class="nm">${fgDot(l)}${esc(l.name)}${mtag(l)}</b>
       <span class="num left">${lotAmount(l, false)} <small>남음</small></span>
       <span class="meter"><i style="width:${lotPct(l)}%"></i></span>
       <span class="tile-used">${l.kind === 'pt' ? '쓴 양 –' : `${esc(T.amountText(l.used, l.kind, l.unit))} 씀 · ${usedPct(l)}%`}</span>
@@ -1217,19 +1266,37 @@ function lotTile(l) {
 
 function renderPantry() {
   if (DS.design() === 'c') return pantryC();
-  const all = T.pantry();
+  const all = T.pantry().map(tagLot);
   if (!all.length)
     return `${batchSection()}<div class="empty">남은 재료가 없어요.<br>장보기를 품목·용량과 함께 적으면 여기서 남은 양을 볼 수 있어요.</div>
     <div class="grid2"><button class="btn ghost" data-action="add-purchase">${svg(P.cart, 18, 2)}장보기 추가</button><button class="btn ghost" data-action="add-stock">${svg(P.plus, 18, 2)}있던 재료 등록</button></div>`;
   const pp = pantryPrefs();
-  const lots = T.pantryView(all, pp);
+  // 종류(채소·고기 …)나 탄단지(단백질 재료 …)로 거를 수 있어요
+  const inCat = (l) => pp.cat === 'all' || l.fg === pp.cat || (pp.cat.startsWith('m-') && l.mt === pp.cat.slice(2));
+  const lots = T.pantryView(all.filter(inCat), pp);
   const old = all.filter((l) => l.age >= 7).length;
+  // 종류별 정렬이면 종류마다 소제목을 넣어요
+  const withHeads = (render) =>
+    lots
+      .map((l, i) => `${pp.sort === 'group' && (i === 0 || lots[i - 1].fg !== l.fg) ? `<li class="fg-h fg-${l.fg}" aria-hidden="true"><span class="fg-dot"></span>${N.groupLabel(l.fg)}</li>` : ''}${render(l)}`)
+      .join('');
   const list =
     pp.view === 'rows'
-      ? `<ul class="pantry-rows"><li class="head" aria-hidden="true"><span>재료</span><span>남음</span><span>씀</span><span>산 날</span><span></span></li>${lots.map(lotRow).join('')}</ul>`
+      ? `<ul class="pantry-rows"><li class="head" aria-hidden="true"><span>재료</span><span>남음</span><span>씀</span><span>산 날</span><span></span></li>${withHeads(lotRow)}</ul>`
       : pp.view === 'grid'
-        ? `<ul class="pantry-grid">${lots.map(lotTile).join('')}</ul>`
-        : `<ul class="pantry">${lots.map(lotCard).join('')}</ul>`;
+        ? `<ul class="pantry-grid">${withHeads(lotTile)}</ul>`
+        : `<ul class="pantry">${withHeads(lotCard)}</ul>`;
+  const catCount = (k) => all.filter((l) => l.fg === k).length;
+  const macroCount = (k) => all.filter((l) => l.mt === k).length;
+  const catChips = `<div class="chips scroll-line fg-chips" role="group" aria-label="종류로 거르기">${[
+    `<button class="pill sm" data-action="pantry-pref" data-k="cat" data-val="all" aria-pressed="${pp.cat === 'all'}">모든 종류</button>`,
+    ...N.FOOD_GROUPS.filter(([k]) => catCount(k)).map(
+      ([k, l]) => `<button class="pill sm fg-pill fg-${k}" data-action="pantry-pref" data-k="cat" data-val="${k}" aria-pressed="${pp.cat === k}"><span class="fg-dot" aria-hidden="true"></span>${l} ${catCount(k)}</button>`,
+    ),
+    ...['p', 'c', 'f'].filter((k) => macroCount(k)).map(
+      (k) => `<button class="pill sm mt-pill" data-action="pantry-pref" data-k="cat" data-val="m-${k}" aria-pressed="${pp.cat === `m-${k}`}"><span class="mtag mt-${k}" aria-hidden="true">${MACRO_TAG[k]}</span>${MACRO_NAME[k]} ${macroCount(k)}</button>`,
+    ),
+  ].join('')}</div>`;
   return `${batchSection()}
   <div class="section-h pantry-h"><h2>남은 재료 <small class="muted">${lots.length === all.length ? all.length : `${lots.length} / ${all.length}`}</small></h2>
     <button class="link-btn" data-action="add-stock">+ 있던 재료 등록</button>
@@ -1243,6 +1310,7 @@ function renderPantry() {
     <label class="visually-hidden" for="pantry-sort">정렬</label>
     <select id="pantry-sort" class="input sm-select" data-pantry-sort>${T.PANTRY_SORTS.map(([k, l]) => `<option value="${k}" ${pp.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
   </div>
+  ${catChips}
   <div class="seg cols3" role="group" aria-label="보기 방식">${PANTRY_VIEWS.map(
     ([k, l]) => `<button class="chip" data-action="pantry-pref" data-k="view" data-val="${k}" aria-pressed="${pp.view === k}">${l}</button>`,
   ).join('')}</div>
@@ -1259,7 +1327,7 @@ function setLotField(pid, i, patch) {
 
 // ---------- 시안 C: 냉장고를 보관 장소별 아이콘 격자로, 유통기한 순으로 ----------
 function pantryC() {
-  const all = T.pantry().map((l) => ({ ...l, keep: DS.lotKeep(l) }));
+  const all = T.pantry().map((l) => ({ ...tagLot(l), keep: DS.lotKeep(l) }));
   const loc = state.pantryLoc || 'fridge';
   const counts = Object.fromEntries(DS.LOCS.map(([k]) => [k, all.filter((l) => l.keep.loc === k).length]));
   const lots = all.filter((l) => l.keep.loc === loc).sort((a, b) => a.keep.dleft - b.keep.dleft);
@@ -1270,7 +1338,7 @@ function pantryC() {
     const txt = dl < 0 ? `${-dl}일 지남` : dl === 0 ? 'D-day' : `D-${dl}`;
     return `<span class="dbadge ${dl <= 0 ? 'over' : dl <= 3 ? 'soon' : ''}" title="${l.keep.guessed ? '산 날로 짐작한 날짜' : '적어 둔 날짜'}">${txt}${l.keep.guessed ? '·' : ''}</span>`;
   };
-  const icon = (l) => `<button class="iconlot" data-action="lot-detail" data-pid="${esc(l.pid)}" data-i="${l.i}">
+  const icon = (l) => `<button class="iconlot ${fgAttr(l)}" data-action="lot-detail" data-pid="${esc(l.pid)}" data-i="${l.i}">
     ${badge(l)}<span class="e" aria-hidden="true">${DS.foodEmoji(l.name)}</span><b>${esc(l.name)}</b><small class="num">${esc(T.amountText(l.left, l.kind, l.unit))}</small></button>`;
   return `${batchSection()}
   <div class="section-h pantry-h"><h2>남은 재료 <small class="muted">${all.length}</small></h2><button class="link-btn" data-action="add-stock">+ 있던 재료 등록</button></div>
@@ -1305,6 +1373,13 @@ function openLot(pid, i) {
       <div><span class="k">남은 양</span><b class="num">${rest}</b></div>
     </div>
     ${l.kind !== 'pt' ? `<div class="meter"><i style="width:${Math.min(100, usedPct(l))}%"></i></div>` : ''}
+    ${(() => {
+      const fg = N.foodGroup(l.name, l.cat);
+      const mt = N.macroTag(l.name);
+      return `<div class="field"><span class="lbl">종류 ${l.cat ? '' : '<small class="muted">(이름으로 짐작했어요)</small>'}${mt ? ` · <span class="mtag mt-${mt}">${MACRO_TAG[mt]}</span> ${MACRO_NAME[mt]}이 많아요` : ''}</span><div class="seg cols3 fg-seg">${N.FOOD_GROUPS.map(
+        ([v, lab]) => `<button type="button" class="chip fg-${v}" data-action="lot-cat" data-pid="${esc(l.pid)}" data-i="${l.i}" data-val="${v}" aria-pressed="${fg === v}"><span class="fg-dot" aria-hidden="true"></span>${lab}</button>`,
+      ).join('')}</div></div>`;
+    })()}
     ${(() => {
       const k = DS.lotKeep(l);
       return `<div class="field"><span class="lbl">보관 장소</span><div class="seg cols3">${DS.LOCS.map(
@@ -2631,6 +2706,7 @@ function openBatch(id, preset = {}, fromTodo = null) {
     d: rec ? structuredClone(rec) : { date: T.today(), menu: '', ingredients: [], cost: 0, servings: 4, storage: 'fridge', memo: '', closed: false, ...preset },
   };
   F.d.ingredients = Array.isArray(F.d.ingredients) ? F.d.ingredients : [];
+  F.d.kind = PL.batchKind(F.d);
   const d = F.d;
   const info = rec ? T.batchInfo(rec) : null;
   const groc = [...new Set(T.purchasedItems().map((x) => x.name))];
@@ -2646,6 +2722,7 @@ function openBatch(id, preset = {}, fromTodo = null) {
     ${status}
     <div class="field"><label for="b-menu">메뉴</label>
       <input id="b-menu" class="input" data-f="menu" value="${esc(d.menu)}" placeholder="예) 카레, 닭가슴살 볶음밥" maxlength="60" autocomplete="off">
+      <div class="recipe-hint" id="b-recipe"></div>
     </div>
     <section class="cost-box">
       <div class="row"><h3>재료</h3></div>
@@ -2690,6 +2767,9 @@ function openBatch(id, preset = {}, fromTodo = null) {
       </div>
       <p class="hint">다 먹기 전에 끝내면 실제로 먹은 끼니 수로 다시 나눠요.</p>
     </div>
+    <fieldset><legend>종류</legend>
+      <div class="seg cols3">${PL.BATCH_KINDS.map(([k, l]) => `<button type="button" class="chip" data-group="kind" data-val="${k}">${l}</button>`).join('')}</div>
+    </fieldset>
     <fieldset><legend>보관</legend>
       <div class="seg cols2"><button type="button" class="chip" data-group="storage" data-val="fridge">냉장 (4일 안에)</button><button type="button" class="chip" data-group="storage" data-val="freezer">냉동 (한 달 안에)</button></div>
     </fieldset>
@@ -2710,6 +2790,15 @@ function openBatch(id, preset = {}, fromTodo = null) {
 
 function refreshBatch() {
   const d = F.d;
+  // 예전에 같은 메뉴를 만든 적이 있고 아직 재료가 없으면 그때 재료를 한 번에 불러올 수 있어요
+  const rb = $('#b-recipe', sheet);
+  if (rb) {
+    const r = !d.ingredients.length && d.menu ? PL.pastRecipe(d.menu, { exceptId: d.id }) : null;
+    F.batchRecipe = r;
+    rb.innerHTML = r
+      ? `<button type="button" class="pill sm recipe-all" data-action="batch-recipe">지난번 ${esc(r.menu)}${r.date ? `(${T.shortDay(r.date)})` : ''} 재료 ${r.ingredients.length}개 불러오기</button>`
+      : '';
+  }
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
   const hasIng = d.ingredients.length > 0;
   $('#home-manual', sheet).hidden = hasIng;
@@ -3209,6 +3298,10 @@ sheet.addEventListener('input', (e) => {
   else if (f === 'servings') F.d.servings = num(el.value);
   else if (f === 'min') F.d.min = num(el.value);
   else if (f === 'repeat') F.d.repeat = el.checked ? 'weekly' : '';
+  else if (f === 'doneAt') {
+    const v = PL.fromLocalInput(el.value);
+    if (v) F.d.doneAt = Math.min(v, Date.now()); // 앞으로의 시각은 적지 않아요
+  }
   else if (f === 'wkcal') {
     F.d.kcalManual = el.value.trim() !== '';
     F.d.kcal = num(el.value);
@@ -3783,7 +3876,7 @@ document.addEventListener('click', async (e) => {
       if (!t) return;
       // 밀프랩에 적은 재료로 대량 조리 재료를 채워요 (냉장고에 있는 건 가격·용량까지)
       const ings = Array.isArray(t.items) && t.items.length ? PL.prepIngredients(t.items) : [];
-      return openBatch(null, { menu: prepMenu(t.title), servings: Number(t.servings) || 4, memo: t.memo || '', ...(ings.length ? { ingredients: ings } : {}) }, t.id);
+      return openBatch(null, { menu: prepMenu(t.title), kind: 'prep', servings: Number(t.servings) || 4, memo: t.memo || '', ...(ings.length ? { ingredients: ings } : {}) }, t.id);
     }
     case 'todo-date':
       F.d.date = todoDate(btn.dataset.val);
@@ -3843,6 +3936,23 @@ document.addEventListener('click', async (e) => {
       F.d.items = PL.addItems(F.d.items, [btn.dataset.val]);
       // 밀프랩에서 온 재료는 어느 밀프랩인지 남겨 둬요 (B 방식 시험용)
       if (btn.dataset.from) F.d.items = F.d.items.map((it) => (it.name === btn.dataset.val && !it.from ? { ...it, from: btn.dataset.from } : it));
+      return renderShopEdit();
+    case 'batch-recipe': {
+      // 지난번 재료를 그대로 넣되, 같은 품목을 다시 샀으면 최근 가격으로 바꿔요
+      const r = F.batchRecipe;
+      if (!r) return;
+      const bought = T.purchasedItems();
+      F.d.ingredients = r.ingredients.map((g) => {
+        const now = bought.find((x) => x.name === g.name && (x.size || '') === (g.size || '') && x.price);
+        return { name: g.name, size: g.size || '', price: now ? now.price : Number(g.price) || 0, portion: g.portion || 1, used: g.used || '' };
+      });
+      renderIngList();
+      refreshBatch();
+      return toast(`지난번 ${r.menu} 재료를 넣었어요. 쓴 양을 확인해 주세요`);
+    }
+    case 'td-recipe-all':
+      if (!F.recipe) return;
+      F.d.items = PL.addItems(F.d.items, F.recipe);
       return renderShopEdit();
     case 'td-toshop':
       F.toShop = btn.checked;
@@ -3922,6 +4032,11 @@ document.addEventListener('click', async (e) => {
       return switchOrdersTab(btn.dataset.val);
     case 'lot-detail':
       return openLot(btn.dataset.pid, btn.dataset.i);
+    case 'lot-cat': {
+      setLotField(btn.dataset.pid, btn.dataset.i, { cat: btn.dataset.val });
+      $$('[data-action="lot-cat"]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      return toast(`${N.groupLabel(btn.dataset.val)}(으)로 바꿨어요`);
+    }
     case 'pantry-loc':
       state.pantryLoc = btn.dataset.val;
       return render();
@@ -4175,6 +4290,12 @@ view.addEventListener(
   'toggle',
   (e) => {
     const d = e.target;
+    // 만들어 둔 음식 종류(밀프랩·반찬·국·찌개) 묶음
+    if (d.matches && d.matches('details[data-bfold]')) {
+      const k = d.dataset.bfold;
+      if (batchFoldOpen(k) !== d.open) S.setSettings({ batchFold: { ...(S.getSettings().batchFold || {}), [k]: d.open } });
+      return;
+    }
     if (!d.matches || !d.matches('details[data-fold]')) return;
     const key = d.dataset.fold;
     if (isOpen(key) === d.open) return;
