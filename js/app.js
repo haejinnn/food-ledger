@@ -1699,6 +1699,30 @@ function householdSection(month) {
   </section>`;
 }
 
+// 월간 리포트의 지금 달: 오늘 하루를 한 줄로 (배달 = 집밥 몇 끼, 집밥만, 끼니·쓴 돈) + 하루 예산·열량
+const fmtRatio = (r) => (r >= 1.5 ? Math.round(r) : r.toFixed(1));
+function todaySummary(homeAvg, budget) {
+  const t = T.today();
+  const L = T.dayLine(t, { homeAvg, budget });
+  let main;
+  if (L.kind === 'none') main = `<p class="summary sm">오늘은 아직 기록이 없어요. 끼니를 남기면 오늘 하루를 한 줄로 정리해 드려요.</p>`;
+  else if (L.kind === 'delivery') main = `<p class="summary">오늘 배달 ${L.delivery}번 = 집밥 <span class="mint">${fmtRatio(L.ratio)}끼</span></p>`;
+  else if (L.kind === 'home') main = `<p class="summary">오늘은 집밥만 <span class="mint">${L.count}끼</span></p>`;
+  else main = `<p class="summary">${L.count ? `오늘 ${L.count}끼 · ` : '오늘 쓴 돈 '}<span class="mint">${won(L.spend)}</span></p>`;
+  const sub = [];
+  if (L.kind === 'delivery') sub.push(`${won(L.delivCost)} ÷ 집밥 1끼 ${won(homeAvg)}`);
+  else if (L.kind !== 'none' && L.spend && L.count) sub.push(`쓴 돈 ${won(L.spend)}`);
+  if (budget && L.kind !== 'none') sub.push(L.spend <= L.perDay ? `하루 예산 ${won(L.perDay)} 안` : `하루 예산보다 ${won(L.spend - L.perDay)} 더`);
+  const dn = N.dayNutr(t);
+  const tg = N.target();
+  if (dn.known) sub.push(`약 ${N.kcalText(dn.n.kcal)}${tg ? ` / 목표 ${N.kcalText(tg.kcal)}` : ''}`);
+  return `<section class="dark">
+    <span class="sub">오늘의 한 줄 요약</span>
+    ${main}
+    ${sub.length ? `<span class="sub num">${sub.join(' · ')}</span>` : ''}
+  </section>`;
+}
+
 function renderReport() {
   const month = state.month;
   const t = T.today();
@@ -1779,15 +1803,19 @@ function renderReport() {
     <div class="stat"><div class="k">집밥 · 배달 횟수</div><div class="v lg num">${ms.homeCount} · ${deliveries.length}</div></div>
   </div>
 
-  <section class="dark">
-    <span class="sub">이번 달 한 줄 요약</span>
+  ${
+    month === t.slice(0, 7)
+      ? todaySummary(ms.homeAvg, budget)
+      : `<section class="dark">
+    <span class="sub">${T.monthLabel(month)} 한 줄 요약</span>
     ${
       ratio
         ? `<p class="summary">배달 1번 = 집밥 <span class="mint">${ratio >= 1.5 ? Math.round(ratio) : ratio.toFixed(1)}끼</span></p>
            <span class="sub num">${won(deliveryAvg)} ÷ ${won(ms.homeAvg)} ≈ ${ratio.toFixed(1)}</span>`
         : `<p class="summary sm">집밥과 배달 기록이 함께 쌓이면 '배달 1번 = 집밥 몇 끼'를 계산해 드려요.</p>`
     }
-  </section>
+  </section>`
+  }
 
   ${batchReport(month, deliveryAvg)}
 

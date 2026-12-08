@@ -87,6 +87,28 @@ export function monthSpending(month) {
   return { entries, byCat, total: sum(entries, (e) => e.amount), count: entries.length };
 }
 
+/**
+ * 오늘의 한 줄 요약에 쓸 값: 끼니 수, 쓴 돈, '배달 = 집밥 몇 끼', 하루 예산
+ * - 하루 예산 = (한 달 예산 − 어제까지 쓴 돈) ÷ 오늘 포함 남은 날
+ * - 배달 비교는 이번 달 집밥 1끼 평균 원가(homeAvg)로 나눠요
+ * @returns {{ kind: 'none'|'delivery'|'home'|'mixed', count, home, delivery, delivCost, ratio, spend, perDay }}
+ */
+export function dayLine(date, { homeAvg = 0, budget = 0 } = {}) {
+  const list = mealsOn(date);
+  const month = date.slice(0, 7);
+  const entries = spendingEntries(month);
+  const spend = sum(entries.filter((e) => e.date === date), (e) => e.amount);
+  const before = sum(entries.filter((e) => e.date < date), (e) => e.amount);
+  const left = daysInMonth(month) - Number(date.slice(8)) + 1;
+  const perDay = budget ? Math.max(0, budget - before) / left : 0;
+  const deliv = list.filter((m) => m.type === 'delivery');
+  const delivCost = sum(deliv, (m) => m.cost);
+  const home = list.filter((m) => m.type === 'home').length;
+  const ratio = homeAvg > 0 && delivCost > 0 ? delivCost / homeAvg : 0;
+  const kind = !list.length && !spend ? 'none' : ratio ? 'delivery' : list.length && home === list.length ? 'home' : 'mixed';
+  return { kind, count: list.length, home, delivery: deliv.length, delivCost, ratio, spend, perDay };
+}
+
 // 월간 리포트: 주(월요일 시작)별 지출
 export function weeklySpending(month) {
   const entries = spendingEntries(month);

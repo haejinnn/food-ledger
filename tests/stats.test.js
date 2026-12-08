@@ -217,3 +217,23 @@ test('용량 글자 해석: 묶음 수, 캔·병·묶음, 소수·분수', () =>
   assert.deepEqual(T.parseSize('1/2개'), { kind: 'ea', amount: 0.5, unit: '개' });
   assert.deepEqual(T.parseSize('1,000g'), { kind: 'g', amount: 1000 });
 });
+
+test('오늘의 한 줄 요약: 배달 = 집밥 몇 끼, 집밥만, 하루 예산', () => {
+  freshUser();
+  const d = '2026-12-10';
+  assert.equal(T.dayLine(d).kind, 'none');
+  meal({ date: d, meal: '아침', type: 'home', cost: 3000 });
+  let L = T.dayLine(d, { homeAvg: 4000 });
+  assert.equal(L.kind, 'home');
+  assert.equal(L.count, 1);
+  meal({ date: d, meal: '저녁', type: 'delivery', cost: 20000 });
+  L = T.dayLine(d, { homeAvg: 4000, budget: 310000 });
+  assert.equal(L.kind, 'delivery');
+  assert.equal(L.ratio, 5); // 20,000 ÷ 4,000
+  assert.equal(L.spend, 20000); // 집밥 원가는 지출이 아니에요
+  // 어제까지 쓴 돈 10,000원: (310,000 − 10,000) ÷ 남은 22일(10~31일)
+  purchase({ date: '2026-12-03', amount: 10000 });
+  assert.equal(Math.round(T.dayLine(d, { budget: 310000 }).perDay), Math.round(300000 / 22));
+  // 집밥 원가를 모르면 배달 비교 없이 끼니·쓴 돈으로
+  assert.equal(T.dayLine(d).kind, 'mixed');
+});
