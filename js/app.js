@@ -392,12 +392,42 @@ function homeMealSlots(c) {
     })
     .join('')}</div>`;
 }
+// 같은 메뉴를 최근 4일 중 3일 이상 먹었으면 알려 주고, 요즘 안 먹은 메뉴를 권해요 ('알겠어요'를 누르면 사흘 동안 숨겨요)
+// 받침이 있으면 '을', 없으면 '를' (한글로 끝나지 않으면 '을(를)')
+function objJosa(word) {
+  const ch = String(word).trim().slice(-1).charCodeAt(0);
+  if (!(ch >= 0xac00 && ch <= 0xd7a3)) return '을(를)';
+  return (ch - 0xac00) % 28 ? '을' : '를';
+}
+function repeatNote(c) {
+  if (!c.isToday) return '';
+  const t = T.today();
+  const all = S.meals();
+  const seen = S.getSettings().repeatSeen || {};
+  const rep = T.repeatMenus(all, t).filter((r) => !(seen[r.menu] && seen[r.menu] >= T.addDays(t, -2)));
+  if (!rep.length) return '';
+  const r = rep[0];
+  const miss = T.missedFavorites(all, t, { except: rep.map((x) => x.menu) });
+  state.missed = miss;
+  return `<div class="repeat-note" role="note">
+    <div class="rn-h"><p class="m0"><b>${esc(r.menu)}</b>${objJosa(r.menu)} 최근 4일 중 <b class="num">${r.days}일</b> 먹었어요. 다른 것도 곁들여 볼까요?</p>
+      <button type="button" class="link-btn tiny" data-action="repeat-ok" data-menu="${esc(r.menu)}">알겠어요</button></div>
+    ${
+      miss.length
+        ? `<p class="slot-lbl">요즘 안 먹은 메뉴 · 누르면 기록 화면이 열려요</p><div class="chips">${miss
+            .map((m, i) => `<button type="button" class="pill sm" data-action="repeat-menu" data-i="${i}">${esc(m.menu)} <small>${m.count}번</small></button>`)
+            .join('')}</div>`
+        : ''
+    }
+    <p class="hint m0">모자란 영양소가 있으면 아래 '${c.dayWord} 영양'에 채울 음식이 떠요.</p>
+  </div>`;
+}
 function homeMeals(c) {
   return `<section class="sec">
     <div class="section-h"><h2>${c.dayWord} 먹은 것${c.ms.count ? ` <small class="muted num">${won(c.ms.total)}</small>` : ''}</h2><button class="link-btn" data-action="add-meal">+ 기록하기</button></div>
     ${
       c.list.length || c.isToday
-        ? homeMealSlots(c)
+        ? homeMealSlots(c) + repeatNote(c)
         : `<div class="empty">아직 기록이 없어요.<br>사진 한 장과 금액만 남겨도 충분해요.<div><button class="btn" data-action="add-meal">${svg(P.plus, 18, 2.2)}끼니 기록하기</button></div></div>`
     }
   </section>`;
@@ -1708,6 +1738,34 @@ function refreshSearch() {
 
 // ---------- 월간 리포트 ----------
 // 이 달의 대량 조리 요약
+// 끼니별 정리: 횟수 · 평균 먹은 시간 · 1끼 평균 · 지출 비중, 아침 거른 날 · 밤 9시 이후 · 밖에서 쓴 돈이 큰 끼니
+function mealPatternReport(month) {
+  const list = T.mealsIn(month);
+  if (!list.length) return '';
+  const p = T.mealPattern(list);
+  const rows = p.slots.filter((s) => s.n);
+  const maxShare = Math.max(...rows.map((s) => s.share), 0.01);
+  const notes = [];
+  if (p.loggedDays) notes.push(`아침을 거른 날 <b class="num">${p.skipBreakfast}일</b> <small>점심·저녁을 기록한 ${p.loggedDays}일 중</small>`);
+  if (p.timed) notes.push(`밤 9시 이후 먹은 것 <b class="num">${p.late}번</b> <small>시간을 적은 ${p.timed}끼 중</small>`);
+  const out = p.topOutside;
+  if (out && p.total && out.outside / p.total >= 0.2)
+    notes.push(`<b>${out.meal}</b>에 밖에서 쓴 돈이 끼니 지출의 <b class="num">${Math.round((out.outside / p.total) * 100)}%</b> <small>${won(out.outside)} · 여기서 줄이면 효과가 가장 커요</small>`);
+  return `<section class="card meal-pattern">
+    <div class="row"><h2 class="h-sm">끼니별 정리</h2><span class="muted tiny">끼니 기록 금액 기준</span></div>
+    <div class="mp-rows" role="table" aria-label="끼니별 횟수, 평균 먹은 시간, 1끼 평균, 지출 비중">
+      <div class="mp-row head" role="row"><span role="columnheader">끼니</span><span role="columnheader">횟수</span><span role="columnheader">평균 시간</span><span role="columnheader">1끼 평균</span><span role="columnheader">지출 비중</span></div>
+      ${rows
+        .map(
+          (s) => `<div class="mp-row slot-${s.meal}" role="row"><span role="cell"><span class="wpill">${svg(P[SLOT_ICON[s.meal]], 12, 2.2)}${s.meal}</span></span><span role="cell" class="num">${s.n}끼</span><span role="cell" class="num">${s.avgTime || '–'}</span><span role="cell" class="num">${won(s.avg)}</span><span role="cell" class="mp-bar"><i style="width:${Math.round((s.share / maxShare) * 100)}%"></i><em class="num">${Math.round(s.share * 100)}%</em></span></div>`,
+        )
+        .join('')}
+    </div>
+    ${notes.length ? `<ul class="mp-notes">${notes.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
+    ${p.timed ? '' : '<p class="hint m0">먹은 시간이 쌓이면 평균 시간과 밤 9시 이후 먹은 횟수도 보여 드려요.</p>'}
+  </section>`;
+}
+
 function batchReport(month, deliveryAvg) {
   const made = S.batches().filter((b) => (b.date || '').startsWith(month));
   const eaten = T.mealsIn(month).filter((m) => m.batchId);
@@ -1911,6 +1969,8 @@ function renderReport() {
     <div class="stat"><div class="k">배달 1회 평균</div><div class="v lg num warn">${deliveries.length ? won(deliveryAvg) : '–'}</div></div>
     <div class="stat"><div class="k">집밥 · 배달 횟수</div><div class="v lg num">${ms.homeCount} · ${deliveries.length}</div></div>
   </div>
+
+  ${mealPatternReport(month)}
 
   ${
     month === t.slice(0, 7)
@@ -2398,7 +2458,7 @@ function saveRequest() {
   toast('접수했어요');
 }
 
-function openMeal(id, { meal = '' } = {}) {
+function openMeal(id, { meal = '', menu = '', type = '' } = {}) {
   const rec = id ? S.getMeal(id) : null;
   if (id && !rec) return toast('기록을 찾을 수 없어요');
   const isToday = state.date === T.today();
@@ -2415,7 +2475,7 @@ function openMeal(id, { meal = '' } = {}) {
     mealPicked: !!meal, // 끼니를 직접 고르면 시간을 바꿔도 끼니는 그대로
     d: rec
       ? structuredClone(rec)
-      : { date: state.date, meal: pickMeal, time: autoTime, type: 'home', menu: '', cost: 0, ingredients: [], rating: 0, memo: '', photo: null, inCard: true },
+      : { date: state.date, meal: pickMeal, time: autoTime, type: TYPES[type] ? type : 'home', menu, cost: 0, ingredients: [], rating: 0, memo: '', photo: null, inCard: true },
   };
   F.d.ingredients = Array.isArray(F.d.ingredients) ? F.d.ingredients : [];
   F.d.dishes = Array.isArray(F.d.dishes) ? F.d.dishes : [];
@@ -4030,6 +4090,20 @@ document.addEventListener('click', async (e) => {
       applyDesign();
       render();
       return toast(`${(DS.DESIGNS.find(([k]) => k === btn.dataset.val) || DS.DESIGNS[0])[1]}(으)로 바꿨어요`);
+    case 'repeat-ok': {
+      const t = T.today();
+      const seen = Object.fromEntries(Object.entries(S.getSettings().repeatSeen || {}).filter(([, d]) => d >= T.addDays(t, -2)));
+      S.setSettings({ repeatSeen: { ...seen, [btn.dataset.menu]: t } });
+      return render();
+    }
+    case 'repeat-menu': {
+      const m = (state.missed || [])[Number(btn.dataset.i)];
+      if (!m) return;
+      state.date = T.today();
+      openMeal(null, { menu: m.menu, type: m.type });
+      applyAutoDishes();
+      return refreshForm();
+    }
     case 'slot-batch': {
       // 빈 끼니 칸에서 만들어 둔 음식 한 끼를 바로 기록해요 (되돌리기 가능)
       const b = S.getBatch(btn.dataset.id);

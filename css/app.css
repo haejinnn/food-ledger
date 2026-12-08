@@ -964,3 +964,24 @@ legend.legend-row { display: flex; align-items: center; justify-content: space-b
 .slot-pick .pill { display: inline-flex; align-items: center; gap: 4px; }
 .slot-pick .pill.warn { background: #FFF1D6; border-color: #EBB65A; color: #7A4A00; }
 .slot-pick .slot-empty { border: 0; padding: 6px 0 8px; border-radius: 0; }
+
+/* 리포트: 끼니별 정리 */
+.meal-pattern .mp-rows { display: flex; flex-direction: column; margin-top: 10px; }
+.mp-row { display: grid; grid-template-columns: 64px 40px 52px 68px minmax(0, 1fr); align-items: center; gap: 6px; padding: 7px 0; border-top: 1px solid var(--line2); font-size: var(--t-sm); }
+.mp-row.head { border-top: 0; padding-top: 0; font-size: var(--t-xs); color: var(--muted); }
+.mp-row > span:nth-child(n+2):not(.mp-bar) { text-align: right; }
+.mp-row .wpill { min-height: 22px; padding: 0 8px 0 6px; }
+.mp-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mp-bar i { display: block; height: 8px; border-radius: 4px; background: var(--wfg); opacity: .75; min-width: 2px; }
+.mp-bar em { font-style: normal; font-size: var(--t-xs); color: var(--muted); }
+.mp-notes { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-sm); }
+.mp-notes li { padding-left: 12px; position: relative; }
+.mp-notes li::before { content: ''; position: absolute; left: 0; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.mp-notes small { display: block; color: var(--muted); font-size: var(--t-xs); }
+
+/* 홈: 같은 메뉴 반복 알림 */
+.repeat-note { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-lg); background: #FFF6E6; border: 1px solid #F1D9A8; display: flex; flex-direction: column; gap: 8px; font-size: var(--t-sm); }
+.repeat-note .rn-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.repeat-note .slot-lbl { margin: 0; font-size: var(--t-xs); color: var(--muted); }
+.repeat-note .chips { gap: 6px; }
+.repeat-note .hint { font-size: var(--t-xs); }

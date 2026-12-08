@@ -119,6 +119,95 @@ export function slotFavorites(all, meal, { today: t, days = 60, min = 2, limit =
     .map((g) => ({ ...g.last, count: g.n }));
 }
 
+const SLOT_ORDER = ['아침', '점심', '저녁', '간식'];
+const OUTSIDE = new Set(['delivery', 'dineout', 'store', 'cafe']);
+const toMin = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+const toHm = (v) => `${String(Math.floor(v / 60) % 24).padStart(2, '0')}:${String(Math.round(v % 60)).padStart(2, '0')}`;
+const menuKey = (m) => String(m || '').replace(/\s+/g, '').toLowerCase();
+
+/**
+ * 한 달(또는 아무 기간) 끼니 패턴: 끼니별 횟수·평균 시간·금액·밖에서 쓴 돈, 아침 거른 날, 밤 9시 이후 먹은 횟수.
+ * 아침 거른 날은 점심이나 저녁을 기록한 날 중 아침 기록이 없는 날로 세요 (기록을 안 한 날은 빼요).
+ */
+export function mealPattern(list) {
+  const ms = list.filter((m) => !m.deleted);
+  const total = sum(ms, (m) => m.cost);
+  const slots = SLOT_ORDER.map((meal) => {
+    const its = ms.filter((m) => (SLOT_ORDER.includes(m.meal) ? m.meal : '간식') === meal);
+    const times = its.map(mealClock).filter(Boolean).map(toMin);
+    const cost = sum(its, (m) => m.cost);
+    const outside = sum(its.filter((m) => OUTSIDE.has(m.type)), (m) => m.cost);
+    return {
+      meal,
+      n: its.length,
+      cost,
+      avg: its.length ? cost / its.length : 0,
+      share: total ? cost / total : 0,
+      outside,
+      avgTime: times.length ? toHm(times.reduce((a, b) => a + b, 0) / times.length) : '',
+      timed: times.length,
+    };
+  });
+  const days = new Map();
+  for (const m of ms) {
+    const d = days.get(m.date) || new Set();
+    d.add(m.meal);
+    days.set(m.date, d);
+  }
+  const loggedDays = [...days.values()].filter((d) => d.has('점심') || d.has('저녁'));
+  const skipBreakfast = loggedDays.filter((d) => !d.has('아침')).length;
+  const late = ms.filter((m) => {
+    const t = mealClock(m);
+    return t && (t >= '21:00' || t < '05:00');
+  }).length;
+  const timed = ms.filter((m) => mealClock(m)).length;
+  const top = [...slots].sort((a, b) => b.outside - a.outside)[0];
+  return { total, slots, skipBreakfast, loggedDays: loggedDays.length, late, timed, topOutside: top && top.outside ? top : null };
+}
+
+/**
+ * 최근 days일(오늘 포함) 중 min일 이상 먹은 같은 메뉴 (카페 음료는 빼요). 많이 먹은 순.
+ * 만들어 둔 음식으로 먹은 끼니도 세요.
+ */
+export function repeatMenus(all, t, { days = 4, min = 3 } = {}) {
+  const from = addDays(t, -(days - 1));
+  const groups = new Map();
+  for (const m of all) {
+    if (m.deleted || m.type === 'cafe' || m.date < from || m.date > t) continue;
+    const key = menuKey(m.menu);
+    if (key.length < 2) continue;
+    const g = groups.get(key) || { menu: m.menu.trim(), dates: new Set() };
+    g.dates.add(m.date);
+    groups.set(key, g);
+  }
+  return [...groups.values()]
+    .filter((g) => g.dates.size >= min)
+    .map((g) => ({ menu: g.menu, days: g.dates.size }))
+    .sort((a, b) => b.days - a.days || a.menu.localeCompare(b.menu, 'ko'));
+}
+
+/** 자주 먹었지만(최근 days일 동안 min번 이상) 요즘(recent일) 안 먹은 메뉴. 카페·만들어 둔 음식은 빼요. */
+export function missedFavorites(all, t, { recent = 4, days = 60, min = 2, limit = 3, except = [] } = {}) {
+  const from = addDays(t, -days);
+  const since = addDays(t, -(recent - 1));
+  const skip = new Set(except.map(menuKey));
+  const groups = new Map();
+  for (const m of all) {
+    if (m.deleted || m.batchId || m.type === 'cafe' || m.date < from || m.date > t) continue;
+    const key = menuKey(m.menu);
+    if (key.length < 2 || skip.has(key)) continue;
+    const g = groups.get(key) || { n: 0, last: null };
+    g.n++;
+    if (!g.last || m.date > g.last.date) g.last = m;
+    groups.set(key, g);
+  }
+  return [...groups.values()]
+    .filter((g) => g.n >= min && g.last.date < since)
+    .sort((a, b) => b.n - a.n || (a.last.date < b.last.date ? 1 : -1))
+    .slice(0, limit)
+    .map((g) => ({ ...g.last, count: g.n }));
+}
+
 export function mealsIn(month) {
   return meals().filter((m) => (m.date || '').startsWith(month));
 }

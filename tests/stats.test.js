@@ -310,3 +310,59 @@ test('끼니별로 자주 먹은 메뉴: 두 번 이상, 많이 먹은 순, 만�
   assert.equal(r[0].id, '2'); // 가장 최근 기록 (가격·재료를 그대로 써요)
   assert.deepEqual(T.slotFavorites(all, '아침', { today: '2026-12-09' }), []);
 });
+
+test('끼니 패턴: 끼니별 횟수·평균 시간·밖에서 쓴 돈, 아침 거른 날, 밤 9시 이후', () => {
+  const M = (meal, date, extra = {}) => ({ meal, date, type: 'home', cost: 0, ...extra });
+  const list = [
+    M('아침', '2026-12-01', { time: '08:00', cost: 1000 }),
+    M('아침', '2026-12-02', { time: '08:30', cost: 1000 }),
+    M('점심', '2026-12-01', { time: '12:00', type: 'dineout', cost: 9000 }),
+    M('점심', '2026-12-03', { type: 'delivery', cost: 11000 }),
+    M('저녁', '2026-12-03', { time: '21:30', cost: 3000 }),
+    M('저녁', '2026-12-04', { cost: 3000 }),
+    M('간식', '2026-12-04', { time: '00:30', type: 'store', cost: 2000 }),
+    M('간식', '2026-12-05', { cost: 0 }), // 점심·저녁이 없는 날은 아침 거른 날로 세지 않아요
+    M('저녁', '2026-12-06', { cost: 100, deleted: true }),
+  ];
+  const p = T.mealPattern(list);
+  const by = Object.fromEntries(p.slots.map((s) => [s.meal, s]));
+  assert.equal(p.total, 30000);
+  assert.equal(by['아침'].avgTime, '08:15');
+  assert.equal(by['점심'].n, 2);
+  assert.equal(by['점심'].outside, 20000);
+  assert.equal(by['점심'].avgTime, '12:00');
+  assert.equal(by['저녁'].avgTime, '21:30');
+  assert.equal(by['간식'].outside, 2000);
+  assert.equal(p.loggedDays, 3); // 1일, 3일, 4일
+  assert.equal(p.skipBreakfast, 2); // 3일, 4일
+  assert.equal(p.late, 2);
+  assert.equal(p.timed, 5);
+  assert.equal(p.topOutside.meal, '점심');
+  assert.equal(T.mealPattern([]).topOutside, null);
+});
+
+test('같은 메뉴 반복과 요즘 안 먹은 메뉴', () => {
+  const M = (menu, date, extra = {}) => ({ menu, date, meal: '저녁', type: 'home', ...extra });
+  const all = [
+    M('카레', '2026-12-09', { batchId: 'b' }),
+    M('카레', '2026-12-08', { batchId: 'b' }),
+    M('카 레', '2026-12-06'),
+    M('카레', '2026-12-05'), // 4일 밖
+    M('아메리카노', '2026-12-07', { type: 'cafe' }),
+    M('아메리카노', '2026-12-08', { type: 'cafe' }),
+    M('아메리카노', '2026-12-09', { type: 'cafe' }),
+    M('된장찌개', '2026-12-08'),
+    M('된장찌개', '2026-12-09'),
+    M('연어 덮밥', '2026-11-20'),
+    M('연어 덮밥', '2026-11-28'),
+    M('연어 덮밥', '2026-12-01'),
+    M('김밥', '2026-11-25'),
+    M('김밥', '2026-11-26'),
+    M('김치볶음밥', '2026-11-10'),
+  ];
+  assert.deepEqual(T.repeatMenus(all, '2026-12-09'), [{ menu: '카레', days: 3 }]);
+  assert.deepEqual(T.repeatMenus(all, '2026-12-09', { min: 2 }).map((x) => x.menu), ['카레', '된장찌개']);
+  const miss = T.missedFavorites(all, '2026-12-09');
+  assert.deepEqual(miss.map((m) => [m.menu, m.count]), [['연어 덮밥', 3], ['김밥', 2]]);
+  assert.deepEqual(T.missedFavorites(all, '2026-12-09', { except: ['연어덮밥'] }).map((m) => m.menu), ['김밥']);
+});
