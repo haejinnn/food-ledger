@@ -1294,9 +1294,9 @@ function lotRow(l) {
     ${doneBtn(l, 'icon-btn plain sm', svg(P.check, 16, 2))}
   </li>`;
 }
+// 앨범은 한눈에 보는 용도라 '다 썼어요'(✓)를 두지 않아요. 재료를 눌러 여는 창에서 할 수 있어요
 function lotTile(l) {
   return `<li class="${l.age >= 7 ? 'old' : ''} ${fgAttr(l)}">
-    ${doneBtn(l, 'tile-done', svg(P.check, 14, 2.2))}
     <button class="tile-open plain" ${lotBtn(l)}>
       <b class="nm">${fgDot(l)}${esc(l.name)}${mtag(l)}</b>
       <span class="num left">${lotAmount(l, false)} <small>남음</small></span>
@@ -1350,7 +1350,11 @@ function renderPantry() {
   <div class="section-h pantry-h"><h2>남은 재료 <small class="muted">${lots.length === all.length ? all.length : `${lots.length} / ${all.length}`}</small></h2>
     <button class="link-btn" data-action="add-stock">+ 있던 재료 등록</button>
   </div>
-  <p class="hint">끼니 기록의 재료로 쓴 만큼 빠져요. 기록 없이 다 쓴 재료는 '다 썼어요'(✓)를 눌러 주세요. 재료를 누르면 얼마나 썼는지 볼 수 있어요.</p>
+  <p class="hint">${
+    pp.view === 'grid'
+      ? "끼니 기록의 재료로 쓴 만큼 빠져요. 재료를 누르면 얼마나 썼는지 보고, 기록 없이 다 쓴 재료는 '다 썼어요'로 정리할 수 있어요."
+      : "끼니 기록의 재료로 쓴 만큼 빠져요. 기록 없이 다 쓴 재료는 '다 썼어요'(✓)를 눌러 주세요. 재료를 누르면 얼마나 썼는지 볼 수 있어요."
+  }</p>
   <div class="pantry-tools">
     <div class="chips" role="group" aria-label="거르기">${T.PANTRY_FILTERS.map(([k, l]) => {
       const n = k === 'old' ? old : 0;

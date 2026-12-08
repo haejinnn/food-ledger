@@ -492,12 +492,11 @@ button.gchip { cursor: pointer; }
 .pantry-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .pantry-grid li { position: relative; display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 10px 8px; min-height: 96px; }
 .pantry-grid li.old { border-color: var(--warn-line); background: var(--warn-bg); }
-.pantry-grid .nm { font-size: var(--t-sm); line-height: 1.3; padding-right: 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pantry-grid .nm { font-size: var(--t-sm); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pantry-grid .left { font-size: var(--t-md); font-weight: 700; margin-top: auto; }
 .pantry-grid .age { font-size: var(--t-xs); color: var(--muted); }
 .pantry-grid li.old .age { color: var(--warn); font-weight: 700; }
 .pantry-grid li.old .meter i { background: var(--warn); }
-.tile-done { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: #fff; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
 
 /* 내역 탭 넘기기 */
 .tab-body { display: flex; flex-direction: column; gap: inherit; touch-action: pan-y; }
