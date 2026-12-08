@@ -152,6 +152,7 @@ const ING = `
 메추리알|146|1.7|12.8|9|10
 우유,흰우유|67|4.9|3.1|3.9
 저지방우유|40|5|3.4|1
+무지방우유,탈지우유,스킴밀크|34|5|3.4|0.1
 두유|55|4|3.5|2.5
 요거트,요구르트,플레인요거트|60|7|3.5|3
 그릭요거트|100|4|9|5
@@ -770,6 +771,10 @@ LA갈비구이|600|15|35|45|인분
 과카몰리,과카몰레,과카몰레딥|150|9|2|13|인분
 아보카도스무디,아보카도쉐이크,아보카도주스|350|40|6|18|잔
 `;
+
+// 음식 표가 바뀔 때마다 올려요. 끼니에 계산한 표 버전을 적어 두고, 더 옛 표를 가진 앱(아직 업데이트 전인 기기)이
+// 새 표로 계산한 값을 덮어쓰지 못하게 해요.
+export const DB_VERSION = 67;
 
 export const INGREDIENTS = [...parseTable(ING, 'ing'), ...parseTable(ING_MORE, 'ing'), ...parseTable(PRODUCTS, 'ing').map((x) => ({ ...x, product: true }))];
 export const DISHES = [...parseTable(DISH, 'dish'), ...parseTable(DISH_MORE, 'dish')];

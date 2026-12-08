@@ -1,6 +1,7 @@
 // 영양(칼로리·탄단지)과 운동 계산
 // 집밥은 재료와 쓴 양으로, 대량 조리는 한 끼 몫으로, 배달·외식은 고른 음식(1인분 기준)으로 추정합니다.
-import { INGREDIENTS, DISHES } from './foods.js';
+import { INGREDIENTS, DISHES, DB_VERSION } from './foods.js';
+export { DB_VERSION };
 import { foods, getBatch, prefs, workouts } from './store.js';
 import { parseSize, sum, mealsOn, mealsIn, addDays, daysInMonth, parse } from './stats.js';
 
@@ -36,31 +37,55 @@ function tokensOf(raw) {
     .map(norm)
     .filter(Boolean);
 }
+// 끝 낱말이 이런 '먹는 형태'면 앞 낱말의 재료가 아니에요 ('버터 쿠키' ≠ 버터, '오트 라떼' ≠ 귀리)
+const FORM_RE = /^(쿠키|케이크|라떼|스프레이|머핀|타르트|파이|음료|드링크|쉐이크|셰이크|스무디|바)$/;
+// 단백질 파우더('프로틴')는 파우더라는 말이 있거나 다른 재료가 안 보일 때만 ('두유 프로틴', '셀렉스 프로틴 음료'는 음료예요)
+const POWDER_RE = /파우더|분말|웨이|whey|wpi|wpc|아이솔레이트|카제인|스쿱/i;
+const LIQUID_RE = /\d\s*ml|음료|드링크|우유|두유|밀크|쉐이크|셰이크|라떼/i;
 function matchIn(list, q, raw) {
   for (const r of list) if (norm(r.name) === q || r.alias.some((a) => norm(a) === q)) return r;
   const toks = tokensOf(raw);
   if (!toks.length) toks.push(q);
   const joined = toks.join('');
-  let best = null;
-  let score = 0;
-  for (const r of list)
+  const last = toks.length - 1;
+  const cands = [];
+  for (const r of list) {
+    let best = { s: 0, tok: -1 };
     for (const n of [r.name, ...r.alias]) {
       const k = norm(n);
       if (!k) continue;
       let s = 0;
+      let tok = -1; // 어느 낱말 끝에서 찾았는지 (-1: 이어 붙인 이름 전체에서)
       // 여섯 글자 이상 긴 이름이 낱말을 이어 붙인 곳에 통째로 있으면 그게 먼저예요
       // ('아몬드브리즈 프로틴 190ml' → 아몬드브리즈프로틴, 낱말 끝 '프로틴'(단백질 파우더)이 아니라)
       if (k.length >= 6 && joined.includes(k)) s = 5000 + k.length;
-      for (let i = 0; i < toks.length; i++) if (toks[i].endsWith(k)) s = Math.max(s, 1000 + i * 100 + k.length);
+      // 이어 붙인 이름이 세 글자 이상 이름으로 끝나면 그것 ('현미 프로틴 바' → 프로틴바)
+      if (!s && k.length >= 3 && toks.length > 1 && joined.endsWith(k) && !toks[last].endsWith(k)) s = 2000 + k.length;
+      for (let i = 0; i < toks.length; i++)
+        if (toks[i].endsWith(k) && 1000 + i * 100 + k.length > s) {
+          s = 1000 + i * 100 + k.length;
+          tok = i;
+        }
       // '양파볶음', '감자조림'처럼 재료 이름 뒤에 조리법만 붙은 것도 인정해요
-      if (!s && k.length >= 2) for (const t of toks) if (t.startsWith(k) && COOK_RE.test(t.slice(k.length))) s = Math.max(s, 500 + k.length);
+      if (!s && k.length >= 2)
+        for (let i = 0; i < toks.length; i++)
+          if (toks[i].startsWith(k) && COOK_RE.test(toks[i].slice(k.length)) && 500 + k.length > s) {
+            s = 500 + k.length;
+            tok = i;
+          }
       if (!s && k.length >= 3 && q.includes(k)) s = k.length;
-      if (s > score) {
-        best = r;
-        score = s;
-      }
+      if (s > best.s) best = { s, tok };
     }
-  return best;
+    if (best.s) cands.push({ r, ...best });
+  }
+  cands.sort((a, b) => b.s - a.s);
+  for (const c of cands) {
+    // 앞 낱말에서 찾았는데 끝 낱말이 '먹는 형태'면 그 재료가 아니에요
+    if (c.tok >= 0 && c.tok < last && FORM_RE.test(toks[last])) continue;
+    if (c.r.name === '프로틴' && !POWDER_RE.test(raw || q) && (cands.length > 1 || LIQUID_RE.test(raw || q))) continue;
+    return c.r;
+  }
+  return null;
 }
 
 /** 재료 이름 → 영양 정보 (내가 적어 둔 것이 먼저) */
@@ -469,6 +494,8 @@ export function mealNutr(d) {
 export function refreshMealNutr(m) {
   if (!m || m.deleted) return null;
   if (m.nutrSrc === 'manual' || (m.nutrManual && Number(m.nutrManual.kcal) > 0)) return null;
+  // 더 새 음식 표로 계산한 끼니는 옛 표를 가진 앱이 건드리지 않아요
+  if ((Number(m.nutrDb) || 0) > DB_VERSION) return null;
   let d = m;
   const named = (m.ingredients || []).some((it) => String(it.name || '').trim());
   if (!m.nutr && !m.noAuto && !m.batchId && !(m.dishes || []).length && !(m.type === 'home' && named)) {
@@ -477,8 +504,26 @@ export function refreshMealNutr(m) {
   }
   const r = mealNutr(d);
   if (!r.n || !(Number(r.n.kcal) > 0)) return null;
-  if (m.nutr && !(Number(r.n.kcal) > (Number(m.nutr.kcal) || 0))) return null;
-  return { ...(d !== m ? { dishes: d.dishes } : {}), nutr: r.n, nutrSrc: r.src };
+  const was = m.nutr ? Number(m.nutr.kcal) || 0 : 0;
+  const now = Number(r.n.kcal);
+  if (m.nutr) {
+    if (now === was && JSON.stringify(roundN(m.nutr)) === JSON.stringify(r.n)) return null;
+    // 모든 재료·음식을 지금 표로 계산할 수 있으면 늘든 줄든 지금 값이 맞아요 (예전 표의 잘못된 짝을 고쳐요).
+    // 일부를 계산할 수 없으면(내 음식을 지웠을 때 등) 늘 때만 바꿔요.
+    if (!mealComplete(d) && !(now > was)) return null;
+  }
+  return { ...(d !== m ? { dishes: d.dishes } : {}), nutr: r.n, nutrSrc: r.src, nutrDb: DB_VERSION };
+}
+
+/** 끼니의 재료·고른 음식·만들어 둔 음식을 지금 표로 모두 계산할 수 있는지 */
+function mealComplete(d) {
+  if (d.batchId) {
+    const b = getBatch(d.batchId);
+    if (!b || !b.nutr) return false;
+  }
+  if (d.batchId || d.type === 'home') if (ingredientsNutr(d.ingredients).unknown.length) return false;
+  for (const x of d.dishes || []) if (x.ing ? !extraNutr(x) : !getDish(x.name)) return false;
+  return true;
 }
 
 /**

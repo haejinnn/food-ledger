@@ -312,15 +312,47 @@ test('예전 끼니 다시 보기: 음식 목록에 새로 생긴 음식이면 �
   assert.equal(N.refreshMealNutr({ ...base, type: 'home', menu: '마녀스프', ingredients: [{ name: '알수없는재료', size: '100g' }] }), null);
 });
 
-test('예전 끼니 다시 보기: 몰랐던 재료를 알게 돼 열량이 늘 때만 바꿔요', () => {
+test('예전 끼니 다시 보기: 다 계산할 수 있으면 지금 표로 고치고, 모르는 게 있으면 늘 때만', () => {
   freshUser();
   const m = { date: '2026-12-01', meal: '점심', type: 'home', menu: '닭가슴살', ingredients: [{ name: '닭가슴살', size: '1kg', price: 9000, portion: 5 }], dishes: [] };
   const fresh = N.mealNutr(m).n;
   assert.ok(fresh.kcal > 0);
   // 그때는 일부만 알아서 적게 잡혔던 끼니 → 채워요
   assert.equal(N.refreshMealNutr({ ...m, nutr: { ...fresh, kcal: 10 }, nutrSrc: 'ing' }).nutr.kcal, fresh.kcal);
-  // 지금 계산이 더 적으면(내 음식을 지웠을 때 등) 예전 값을 둬요
-  assert.equal(N.refreshMealNutr({ ...m, nutr: { ...fresh, kcal: fresh.kcal + 100 }, nutrSrc: 'ing' }), null);
+  // 예전 표에서 엉뚱한 재료로 많이 잡혔던 끼니 → 지금 표로 줄여요
+  const down = N.refreshMealNutr({ ...m, nutr: { ...fresh, kcal: fresh.kcal + 100 }, nutrSrc: 'ing' });
+  assert.equal(down.nutr.kcal, fresh.kcal);
+  assert.equal(down.nutrDb, N.DB_VERSION);
+  // 모르는 재료가 섞여 있으면(내 음식을 지웠을 때 등) 줄이지 않아요
+  const part = { ...m, ingredients: [...m.ingredients, { name: '지운내음식', size: '100g' }] };
+  assert.equal(N.refreshMealNutr({ ...part, nutr: { ...fresh, kcal: fresh.kcal + 100 }, nutrSrc: 'ing' }), null);
+  // 더 새 음식 표로 계산한 끼니는 옛 표의 앱이 건드리지 않아요
+  assert.equal(N.refreshMealNutr({ ...m, nutr: { ...fresh, kcal: 10 }, nutrSrc: 'ing', nutrDb: N.DB_VERSION + 1 }), null);
+});
+
+test('아몬드브리즈 프로틴을 프로틴 파우더로 잘못 잡아 722kcal가 된 끼니를 65kcal로 고쳐요', () => {
+  freshUser();
+  const m = { date: '2026-12-08', meal: '간식', type: 'home', menu: '아몬드브리즈 프로틴', ingredients: [], dishes: [{ name: '아몬드브리즈프로틴', ing: true, g: 190 }], nutr: { kcal: 722, c: 19, p: 142.5, f: 9.5 }, nutrSrc: 'dish' };
+  const p = N.refreshMealNutr(m);
+  assert.equal(p.nutr.kcal, 65);
+  assert.equal(N.refreshMealNutr({ ...m, ...p }), null);
+});
+
+test('표에 없는 상품: 앞 낱말의 진한 재료나 프로틴 파우더로 잡지 않아요', () => {
+  freshUser();
+  const name = (q) => (N.findFood(q) || {}).name || null;
+  assert.equal(name('매일두유 프로틴 190ml'), '매일두유');
+  assert.equal(name('두유 프로틴'), '두유');
+  assert.equal(name('그릭요거트 프로틴'), '그릭요거트');
+  assert.equal(name('셀렉스 프로틴 음료'), '단백질음료');
+  assert.equal(name('하이뮨 프로틴 밸런스'), '단백질음료');
+  assert.equal(name('현미 프로틴 바'), '프로틴바');
+  assert.equal(name('버터 쿠키'), null);
+  assert.equal(name('오트 라떼'), null);
+  // 파우더는 그대로
+  assert.equal(name('마이프로틴 웨이 프로틴 1kg'), '프로틴');
+  assert.equal(name('프로틴 파우더 초코'), '프로틴');
+  assert.equal(name('프로틴'), '프로틴');
 });
 
 test('고른 음식 양은 0.2씩 바뀌고 소수 한 자리로 맞춰요', () => {

@@ -2861,6 +2861,7 @@ async function saveMeal() {
   if (nr.n) {
     d.nutr = nr.n;
     d.nutrSrc = nr.src;
+    d.nutrDb = N.DB_VERSION;
   } else {
     delete d.nutr;
     delete d.nutrSrc;
@@ -4776,7 +4777,7 @@ S.onChange((reason) => {
   if (reason === 'sync' || reason === 'switch') setTimeout(backfillMeals, 0);
 });
 
-/** 음식 목록이 늘어 이제 알 수 있게 된 예전 끼니의 영양·열량을 채워요 */
+/** 예전 끼니의 영양·열량을 지금 음식 표로 맞춰요 (새로 알게 된 음식은 채우고, 예전 표의 잘못된 짝은 고쳐요) */
 function backfillMeals() {
   let n = 0;
   for (const m of S.meals()) {
@@ -4785,7 +4786,7 @@ function backfillMeals() {
     S.upsert('meals', { ...m, ...patch });
     n++;
   }
-  if (n) toast(`예전 끼니 ${n}개의 영양·열량을 채웠어요`);
+  if (n) toast(`예전 끼니 ${n}개의 영양·열량을 지금 음식 표로 다시 계산했어요`);
   return n;
 }
 
