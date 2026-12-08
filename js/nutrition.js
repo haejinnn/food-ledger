@@ -40,6 +40,7 @@ function matchIn(list, q, raw) {
   for (const r of list) if (norm(r.name) === q || r.alias.some((a) => norm(a) === q)) return r;
   const toks = tokensOf(raw);
   if (!toks.length) toks.push(q);
+  const joined = toks.join('');
   let best = null;
   let score = 0;
   for (const r of list)
@@ -47,6 +48,9 @@ function matchIn(list, q, raw) {
       const k = norm(n);
       if (!k) continue;
       let s = 0;
+      // 여섯 글자 이상 긴 이름이 낱말을 이어 붙인 곳에 통째로 있으면 그게 먼저예요
+      // ('아몬드브리즈 프로틴 190ml' → 아몬드브리즈프로틴, 낱말 끝 '프로틴'(단백질 파우더)이 아니라)
+      if (k.length >= 6 && joined.includes(k)) s = 5000 + k.length;
       for (let i = 0; i < toks.length; i++) if (toks[i].endsWith(k)) s = Math.max(s, 1000 + i * 100 + k.length);
       // '양파볶음', '감자조림'처럼 재료 이름 뒤에 조리법만 붙은 것도 인정해요
       if (!s && k.length >= 2) for (const t of toks) if (t.startsWith(k) && COOK_RE.test(t.slice(k.length))) s = Math.max(s, 500 + k.length);

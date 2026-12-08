@@ -385,3 +385,16 @@ test('아보카도: 재료와 아보카도 음식이 메뉴 이름으로 잡혀�
   assert.equal(pick('과카몰리'), '과카몰리');
   assert.equal(pick('연어덮밥'), '연어덮밥'); // 원래 있던 음식은 그대로
 });
+
+test('아몬드브리즈 뉴트리플러스 프로틴: 상품명에 용량·브랜드가 붙어도 프로틴 파우더가 아니라 이 음료로', () => {
+  freshUser();
+  for (const q of ['아몬드브리즈 뉴트리플러스 프로틴', '아몬드브리즈 프로틴 190ml x 24팩', '매일유업 아몬드브리즈 뉴트리플러스 프로틴 190ml 48팩', '아몬드 브리즈 프로틴'])
+    assert.equal(N.findFood(q).name, '아몬드브리즈프로틴', q);
+  assert.equal(N.findFood('아몬드브리즈 오리지널 190ml').name, '아몬드브리즈');
+  assert.equal(N.findFood('마이프로틴 웨이 프로틴 1kg').name, '프로틴');
+  // 한 팩(190ml) 65kcal · 단백질 4.2g
+  const n = N.extraNutr({ name: '아몬드브리즈프로틴', ing: true, g: 190 });
+  assert.equal(Math.round(n.kcal), 65);
+  assert.equal(Math.round(n.p * 10) / 10, 4.2);
+  assert.equal(N.foodGroup('아몬드브리즈 프로틴'), 'dairy');
+});
