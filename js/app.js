@@ -213,6 +213,24 @@ const currentView = () => {
   return VIEWS[v] ? v : 'home';
 };
 
+// ---- 가로 스크롤 위치 지키기 ----
+// 필터 칩을 누르면 화면을 새로 그려서 가로 줄이 맨 앞으로 돌아가요. 그리기 전 위치를 기억했다가 되돌려요.
+const H_SCROLL = '.scroll-line, .todo-filter, .dock-chips, .seg.one-line';
+const hKey = (el, i) => `${el.getAttribute('aria-label') || el.className}#${i}`;
+let lastView = '';
+function keepHScroll() {
+  const saved = new Map();
+  $$(H_SCROLL, view).forEach((el, i) => {
+    if (el.scrollLeft) saved.set(hKey(el, i), el.scrollLeft);
+  });
+  if (!saved.size) return null;
+  return () =>
+    $$(H_SCROLL, view).forEach((el, i) => {
+      const x = saved.get(hKey(el, i));
+      if (x) el.scrollLeft = x;
+    });
+}
+
 function render() {
   if (location.hash === '#todo') {
     // 예전 '준비할 일' 주소는 내역 화면의 준비할 일 탭으로
@@ -220,7 +238,11 @@ function render() {
     history.replaceState(null, '', '#orders');
   }
   const v = currentView();
+  // 가로로 넘기는 줄(필터 칩 등)은 다시 그려도 보던 자리에 머물러요 (같은 화면일 때만)
+  const restoreH = v === lastView ? keepHScroll() : null;
   view.innerHTML = VIEWS[v]();
+  if (restoreH) restoreH();
+  lastView = v;
   $$('.tabbar a').forEach((a) => {
     if (a.dataset.tab === v) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -1212,10 +1234,17 @@ const MACRO_TAG = { c: '탄', p: '단', f: '지' };
 const MACRO_NAME = { c: '탄수화물', p: '단백질', f: '지방' };
 const tagLot = (l) => {
   const fg = N.foodGroup(l.name, l.cat);
-  return { ...l, fg, fgi: N.FOOD_GROUPS.findIndex(([k]) => k === fg), mt: N.macroTag(l.name) };
+  const mi = N.macroInfo(l.name);
+  // mt: 꽤 많이 든 영양소(거르기에 써요), mw: 조금 든 영양소(채소 등, 연하게만 보여 줘요)
+  return { ...l, fg, fgi: N.FOOD_GROUPS.findIndex(([k]) => k === fg), mt: mi && mi.strong ? mi.k : '', mw: mi && !mi.strong ? mi.k : '', mg: mi ? mi.g : 0 };
 };
 const fgAttr = (l) => (l.fg ? `fg fg-${l.fg}` : '');
-const mtag = (l) => (l.mt ? `<span class="mtag mt-${l.mt}" title="${MACRO_NAME[l.mt]}이 많은 재료" aria-label="${MACRO_NAME[l.mt]}">${MACRO_TAG[l.mt]}</span>` : '');
+const mtag = (l) =>
+  l.mt
+    ? `<span class="mtag mt-${l.mt}" title="${MACRO_NAME[l.mt]}이 많은 재료 (100g에 ${l.mg}g)" aria-label="${MACRO_NAME[l.mt]}">${MACRO_TAG[l.mt]}</span>`
+    : l.mw
+      ? `<span class="mtag weak mt-${l.mw}" title="${MACRO_NAME[l.mw]}이 조금 든 재료 (100g에 ${l.mg}g)" aria-label="${MACRO_NAME[l.mw]} 조금">${MACRO_TAG[l.mw]}</span>`
+      : '';
 const fgDot = (l) => (l.fg ? `<span class="fg-dot" title="${N.groupLabel(l.fg)}" aria-hidden="true"></span>` : '');
 
 function lotAmount(l, withTotal = true) {
@@ -1375,8 +1404,9 @@ function openLot(pid, i) {
     ${l.kind !== 'pt' ? `<div class="meter"><i style="width:${Math.min(100, usedPct(l))}%"></i></div>` : ''}
     ${(() => {
       const fg = N.foodGroup(l.name, l.cat);
-      const mt = N.macroTag(l.name);
-      return `<div class="field"><span class="lbl">종류 ${l.cat ? '' : '<small class="muted">(이름으로 짐작했어요)</small>'}${mt ? ` · <span class="mtag mt-${mt}">${MACRO_TAG[mt]}</span> ${MACRO_NAME[mt]}이 많아요` : ''}</span><div class="seg cols3 fg-seg">${N.FOOD_GROUPS.map(
+      const mi = N.macroInfo(l.name);
+      const mtxt = mi ? ` · <span class="mtag ${mi.strong ? '' : 'weak'} mt-${mi.k}">${MACRO_TAG[mi.k]}</span> ${MACRO_NAME[mi.k]}이 ${mi.strong ? '많아요' : '조금 있어요'} <small class="muted">(100g에 ${mi.g}g)</small>` : '';
+      return `<div class="field"><span class="lbl">종류 ${l.cat ? '' : '<small class="muted">(이름으로 짐작했어요)</small>'}${mtxt}</span><div class="seg cols3 fg-seg">${N.FOOD_GROUPS.map(
         ([v, lab]) => `<button type="button" class="chip fg-${v}" data-action="lot-cat" data-pid="${esc(l.pid)}" data-i="${l.i}" data-val="${v}" aria-pressed="${fg === v}"><span class="fg-dot" aria-hidden="true"></span>${lab}</button>`,
       ).join('')}</div></div>`;
     })()}

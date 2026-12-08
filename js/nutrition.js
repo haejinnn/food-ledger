@@ -108,10 +108,21 @@ export const groupLabel = (k) => (FOOD_GROUPS.find(([x]) => x === k) || FOOD_GRO
  * 계란·두부는 '단', 쌀·감자는 '탄', 삼겹살·올리브유는 '지'. 채소·우유처럼 어느 것도 많지 않으면 비워요.
  */
 export function macroTag(name) {
+  const m = macroInfo(name);
+  return m && m.strong ? m.k : '';
+}
+
+/**
+ * 탄단지 표시 자세히: { k: 'c'|'p'|'f', strong, g } — 채소처럼 양이 적어도 가장 많이 든 영양소를 알려 줘요.
+ * strong: 꽤 많이 든 것(진하게 표시, 거르기에 들어감) / 아니면 조금 든 것(연하게 표시)
+ * 1g도 안 되면(물·소금 등) null
+ */
+export function macroInfo(name) {
   const f = findFood(name);
-  if (!f) return '';
+  if (!f) return null;
   const top = [['c', f.c, 15], ['p', f.p, 8], ['f', f.f, 10]].sort((a, b) => b[1] - a[1])[0];
-  return top[1] >= top[2] ? top[0] : '';
+  if (!(top[1] >= 1)) return null;
+  return { k: top[0], strong: top[1] >= top[2], g: Math.round(top[1] * 10) / 10 };
 }
 
 /** 메뉴 이름으로 음식 추천: '김치찌개 백반' → 김치찌개, 공기밥 … */

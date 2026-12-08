@@ -341,3 +341,12 @@ test('탄단지 표시: 많이 든 영양소가 꽤 많을 때만', () => {
   assert.equal(N.macroTag('양파'), ''); // 채소는 어느 것도 많지 않아요
   assert.equal(N.macroTag('알 수 없는 것'), '');
 });
+
+test('채소처럼 적게 든 영양소도 알려 줘요 (연한 표시)', () => {
+  const m = N.macroInfo('양파');
+  assert.equal(m.k, 'c');
+  assert.equal(m.strong, false);
+  assert.ok(m.g > 1 && m.g < 15);
+  assert.equal(N.macroInfo('닭가슴살').strong, true);
+  assert.equal(N.macroInfo('알 수 없는 것'), null);
+});

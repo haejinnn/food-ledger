@@ -912,3 +912,9 @@ li.todo.drag-src { opacity: .35; }
 .pantry-rows li.fg-h + li { border-top: 0; }
 .fg-seg .chip { display: inline-flex; align-items: center; justify-content: center; font-size: var(--t-xs); white-space: nowrap; padding: 0 4px; }
 .fg-seg .chip .fg-dot { margin-right: 4px; }
+
+/* 조금 든 영양소(채소 등): 테두리만 있는 연한 표시 */
+.mtag.weak { background: transparent; border: 1.5px solid currentColor; }
+.mtag.weak.mt-c { color: var(--m-c); }
+.mtag.weak.mt-p { color: var(--m-p); }
+.mtag.weak.mt-f { color: var(--m-f); }
