@@ -9,6 +9,12 @@ import { CAT_ICON, P, badge, esc, fmt, setF, state, svg, toast, view, won } from
 import { openSheet } from './forms.js';
 import { render } from './app.js';
 
+// 만들어 둔 음식 한 끼 열량 (재료를 안 적었으면 음식 표 1인분으로 어림해서 ≈)
+const kcalPer = (b) => {
+  const n = N.batchServing(b);
+  return n ? ` · ${b.nutr ? '' : '≈'}${fmt(n.kcal)}kcal` : '';
+};
+
 // ---------- 냉장고 ----------
 // 만들어 둔 음식은 밀프랩 · 반찬 · 국·찌개로 나눠 꺾쇠로 접을 수 있어요 (접은 상태는 이 기기에 기억)
 export const batchFoldOpen = (k) => (S.getSettings().batchFold || {})[k] !== false;
@@ -17,7 +23,7 @@ export const keepOpen = (k) => !!(S.getSettings().keepOpen || {})[k];
 // 끼니 기록의 '만들어 둔 음식에서 한 끼': 밀프랩 줄이 먼저, 반찬 줄이 다음 (국·찌개는 그다음)
 export function batchPickLines(bs) {
   const chip = (b) =>
-    `<button type="button" class="pill" data-action="use-batch" data-id="${esc(b.id)}">${esc(b.menu)} · 남은 ${b.info.left}끼${b.nutr ? ` · ${fmt(b.nutr.kcal / b.info.servings)}kcal` : ''}</button>`;
+    `<button type="button" class="pill" data-action="use-batch" data-id="${esc(b.id)}">${esc(b.menu)} · 남은 ${b.info.left}끼${kcalPer(b)}</button>`;
   const add = '<button type="button" class="pill ghost" data-action="new-batch">+ 대량 조리 기록</button>';
   const lines = PL.BATCH_KINDS.map(([k, l]) => ({ k, l, list: bs.filter((b) => PL.batchKind(b) === k) })).filter((x) => x.list.length);
   if (!lines.length) return `<div class="chips scroll-line">${add}</div>`;
@@ -95,7 +101,7 @@ export function batchList(bs) {
           <button class="pt-main plain" data-action="edit-batch" data-id="${esc(b.id)}">
             <div class="row"><b class="nm">${esc(b.menu)}</b><span class="num left">남은 ${i.left}끼 <small>/ ${i.servings}끼</small></span></div>
             <div class="meter"><i style="width:${Math.max(4, (i.left / i.servings) * 100)}%"></i></div>
-            <span class="meta">${age} · ${b.storage === 'freezer' ? '냉동' : '냉장'} · 한 끼 ${won(i.per)}${b.nutr ? ` · ${fmt(b.nutr.kcal / i.servings)}kcal` : ''}${i.old ? ` · <b class="warn">${b.storage === 'freezer' ? '한 달 넘음' : '빨리 먹어요'}</b>` : ''}</span>
+            <span class="meta">${age} · ${b.storage === 'freezer' ? '냉동' : '냉장'} · 한 끼 ${won(i.per)}${kcalPer(b)}${i.old ? ` · <b class="warn">${b.storage === 'freezer' ? '한 달 넘음' : '빨리 먹어요'}</b>` : ''}</span>
           </button>
           <div class="pt-act">
             <button class="btn sm" data-action="eat-batch" data-id="${esc(b.id)}">한 끼 먹기</button>

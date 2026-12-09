@@ -99,19 +99,17 @@ export function openMeal(id, { meal = '', menu = '', type = '' } = {}) {
   if (id && !rec) return toast('기록을 찾을 수 없어요');
   const isToday = state.date === T.today();
   const now = DS.nowTime();
-  // 오늘 새 기록은 지금 시각을 먹은 시간으로 채워요. 고른 끼니가 지금 시각과 안 맞으면(저녁에 아침 기록 등) 비워 둬요.
+  // 새 기록은 늘 지금 시각을 먹은 시간으로 채워요 (고칠 수 있어요)
   const pickMeal = meal || (isToday ? guessMeal() : '점심');
-  const autoTime = isToday && T.mealFromTime(now) === pickMeal ? now : '';
   setF({
     kind: 'meal',
     isNew: !rec,
     photoBlob: null,
     photoRemoved: false,
-    timeAuto: !rec && !!autoTime, // 손대지 않은 자동 시각이면 끼니를 바꿀 때 같이 비워요
     mealPicked: !!meal, // 끼니를 직접 고르면 시간을 바꿔도 끼니는 그대로
     d: rec
       ? structuredClone(rec)
-      : { date: state.date, meal: pickMeal, time: autoTime, type: TYPES[type] ? type : 'home', menu, cost: 0, ingredients: [], rating: 0, memo: '', photo: null, inCard: true },
+      : { date: state.date, meal: pickMeal, time: now, type: TYPES[type] ? type : 'home', menu, cost: 0, ingredients: [], rating: 0, memo: '', photo: null, inCard: true },
   });
   F.d.ingredients = Array.isArray(F.d.ingredients) ? F.d.ingredients : [];
   F.d.dishes = Array.isArray(F.d.dishes) ? F.d.dishes : [];
@@ -531,6 +529,12 @@ export function renderDishResults() {
 export async function saveMeal() {
   // 사진을 저장하는 사이 두 번 누르거나 시트를 닫아도 한 번만 저장되게, 필요한 값은 먼저 꺼내 둬요
   if (F.saving) return;
+  // 메뉴를 적자마자 저장해도 메뉴 이름으로 찾은 음식(영양)이 빠지지 않게 바로 맞춰요
+  if (F.autoTimer) {
+    clearTimeout(F.autoTimer);
+    F.autoTimer = null;
+    applyAutoDishes();
+  }
   const form = F;
   const d = form.d;
   if (!d.date) return toast('날짜를 골라 주세요');

@@ -189,7 +189,6 @@ sheet.addEventListener('input', (e) => {
     F.d.kcal = num(el.value);
   } else F.d[f] = el.value;
   if (f === 'time' && F.kind === 'meal') {
-    F.timeAuto = false;
     const g = T.mealFromTime(el.value);
     if (g && !F.mealPicked) F.d.meal = g;
   }
@@ -402,13 +401,6 @@ document.addEventListener('click', async (e) => {
     F.d[groupBtn.dataset.group] = groupBtn.dataset.val;
     if (F.kind === 'meal' && groupBtn.dataset.group === 'meal') {
       F.mealPicked = true;
-      // 자동으로 채운 지금 시각이 고른 끼니와 안 맞으면 비워요
-      if (F.timeAuto && T.mealFromTime(F.d.time) !== F.d.meal) {
-        F.d.time = '';
-        F.timeAuto = false;
-        const ti = $('#f-time', sheet);
-        if (ti) ti.value = '';
-      }
     }
     refreshForm();
     if (F.kind === 'meal' && groupBtn.dataset.group === 'type') applyAutoDishes();
@@ -710,7 +702,7 @@ document.addEventListener('click', async (e) => {
       const d = {
         date: T.today(),
         meal,
-        ...(T.mealFromTime(now) === meal ? { time: now } : {}),
+        time: now,
         type: 'home',
         menu: b.menu,
         batchId: b.id,
@@ -747,7 +739,7 @@ document.addEventListener('click', async (e) => {
         ingredients: src.type === 'home' ? structuredClone(src.ingredients || []) : [],
         dishes: structuredClone(src.dishes || []),
         ...(src.nutrManual ? { nutrManual: { ...src.nutrManual } } : {}),
-        ...((fromSlot ? T.mealFromTime(now) === meal : state.date === T.today()) ? { time: now } : {}),
+        time: now,
         rating: 0,
         memo: '',
       };

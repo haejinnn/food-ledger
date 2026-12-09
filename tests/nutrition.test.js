@@ -430,3 +430,27 @@ test('아몬드브리즈 뉴트리플러스 프로틴: 상품명에 용량·브�
   assert.equal(Math.round(n.p * 10) / 10, 4.2);
   assert.equal(N.foodGroup('아몬드브리즈 프로틴'), 'dairy');
 });
+
+test('재료를 안 적은 만들어 둔 음식은 이름으로 음식 표 1인분을 써요', () => {
+  freshUser();
+  const b = S.upsert('batches', { date: '2026-12-08', menu: '콩자반', ingredients: [], cost: 0, servings: 4 });
+  assert.equal(N.batchServing(b).kcal, 120);
+  const r = N.mealNutr({ type: 'home', batchId: b.id, ingredients: [] });
+  assert.equal(r.n.kcal, 120);
+  assert.equal(r.src, 'batch');
+  // 예전에 영양 없이 남은 끼니도 다시 계산하면 채워져요
+  const m = S.upsert('meals', { date: '2026-12-09', meal: '저녁', type: 'home', menu: '콩자반', batchId: b.id, ingredients: [], cost: 0 });
+  assert.equal(N.refreshMealNutr(m).nutr.kcal, 120);
+  // 재료로 계산한 값이 있으면 그게 먼저
+  const b2 = S.upsert('batches', { date: '2026-12-08', menu: '콩자반', ingredients: [], servings: 2, nutr: { kcal: 300, c: 0, p: 0, f: 0 } });
+  assert.equal(N.batchServing(b2).kcal, 150);
+  assert.equal(N.batchServing({ menu: '처음보는요리' }), null);
+});
+
+test('기록에서 찾은 음식 이름: 오코노미야끼, 김치국, 브레드스틱', () => {
+  freshUser();
+  assert.equal(N.autoDishes('오코노미야끼')[0].name, '오코노미야키');
+  assert.equal(N.autoDishes('김치국')[0].name, '김칫국');
+  assert.equal(N.autoDishes('콘베이컨치즈 브레드스틱')[0].name, '브레드스틱');
+  assert.equal(N.autoDishes('치즈스틱')[0].name, '치즈스틱');
+});

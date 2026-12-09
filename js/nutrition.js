@@ -438,6 +438,21 @@ export function ingredientsNutr(list) {
 }
 
 /**
+ * 만들어 둔 음식 한 끼 몫의 영양. 재료로 계산한 값이 먼저이고,
+ * 재료를 안 적어서 계산할 수 없으면 이름으로 음식 표의 1인분을 써요 ('콩자반', '김치볶음' 등).
+ */
+export function batchServing(b) {
+  if (!b) return null;
+  if (b.nutr) return addN(ZERO(), b.nutr, 1 / Math.max(1, Number(b.servings) || 1));
+  let n = null;
+  for (const x of autoDishes(b.menu)) {
+    const e = x.ing ? extraNutr(x) : getDish(x.name);
+    if (e) n = addN(n || ZERO(), e, x.ing ? 1 : Number(x.amt) || 1);
+  }
+  return n;
+}
+
+/**
  * 끼니 한 번의 영양: 직접 적은 값 > (대량 조리 한 끼 몫 또는 재료 합계) + 고른 음식
  * @returns {{n: object|null, src: string, unknown: Array}}
  */
@@ -448,9 +463,9 @@ export function mealNutr(d) {
   let unknown = [];
   let src = '';
   if (d.batchId) {
-    const b = getBatch(d.batchId);
-    if (b && b.nutr) {
-      n = addN(ZERO(), b.nutr, 1 / Math.max(1, Number(b.servings) || 1));
+    const per = batchServing(getBatch(d.batchId));
+    if (per) {
+      n = per;
       src = 'batch';
     }
     // 곁들여 먹은 재료도 더해요
@@ -518,8 +533,7 @@ export function refreshMealNutr(m) {
 /** 끼니의 재료·고른 음식·만들어 둔 음식을 지금 표로 모두 계산할 수 있는지 */
 function mealComplete(d) {
   if (d.batchId) {
-    const b = getBatch(d.batchId);
-    if (!b || !b.nutr) return false;
+    if (!batchServing(getBatch(d.batchId))) return false;
   }
   if (d.batchId || d.type === 'home') if (ingredientsNutr(d.ingredients).unknown.length) return false;
   for (const x of d.dishes || []) if (x.ing ? !extraNutr(x) : !getDish(x.name)) return false;
@@ -535,7 +549,8 @@ export function mealBreakdown(d) {
   const out = [];
   if (d.batchId) {
     const b = getBatch(d.batchId);
-    if (b) out.push({ name: b.menu, src: 'batch', amount: '1끼', n: b.nutr ? roundN(addN(ZERO(), b.nutr, 1 / Math.max(1, Number(b.servings) || 1))) : null, why: b.nutr ? '' : 'food' });
+    const per = batchServing(b);
+    if (b) out.push({ name: b.menu, src: 'batch', amount: '1끼', n: roundN(per), why: per ? '' : 'food' });
   }
   if (d.batchId || d.type === 'home') {
     for (const it of d.ingredients || []) {
@@ -692,8 +707,8 @@ export function gapFoods(gap, { lots = [], batches = [] } = {}, limit = 3, fromF
   const out = [];
   for (const b of batches) {
     const left = b.info ? b.info.left : 0;
-    if (!b.nutr || !left) continue;
-    const per = addN(ZERO(), b.nutr, 1 / Math.max(1, Number(b.servings) || 1));
+    const per = batchServing(b);
+    if (!per || !left) continue;
     if (!good(per) || per[k] < MIN_ADD[k]) continue;
     out.push({ name: b.menu, src: 'batch', id: b.id, amount: '1끼', add: Math.round(per[k]), kcal: Math.round(per.kcal), score: rich(per), age: b.info.age || 0 });
   }
