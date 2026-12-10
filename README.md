@@ -95,6 +95,18 @@ node tools/check-foods.mjs ../food-ledger-data
 
 찾은 이름을 `js/foods.js`에 넣거나 비슷한 줄의 다른 이름으로 덧붙이고 `DB_VERSION`을 올리면, 앱을 열 때 예전 끼니의 영양도 새 표로 다시 계산됩니다. 매일 밤 이 점검을 하고 표를 채워 올리는 예약 작업이 Claude 앱에 있습니다(앱이 켜져 있을 때 실행).
 
+## 추가·수정 요청 확인
+
+앱의 '추가·수정 요청'은 적은 사용자의 기록에 저장되고, 요청 창에는 모든 사용자의 요청이 함께 보입니다. 기록 저장소(food-ledger-data)를 받아 둔 폴더로 요청을 모아 보고, 처리한 요청에 '반영됨'·'검토 중'과 답글을 남깁니다(고친 뒤 기록 저장소에서 commit · push).
+
+```bash
+node tools/requests.mjs ../food-ledger-data
+node tools/requests.mjs ../food-ledger-data --done <id> --reply "v74에서 반영했어요: …"
+node tools/requests.mjs ../food-ledger-data --hold <id> --reply "큰 기능이라 결정이 필요해요: …"
+```
+
+정기적으로 확인해 반영하는 예약 작업의 지시문은 [docs/request-check.md](docs/request-check.md)에 있습니다.
+
 ## 업데이트할 때
 
 코드를 고친 뒤에는 `sw.js`의 `CACHE` 이름 숫자를 올려야 설치된 앱에도 새 버전이 반영됩니다. `js/`에 파일을 새로 만들면 `sw.js`의 `ASSETS` 목록에도 넣어야 오프라인에서 열립니다. 음식 표(`foods.js`)를 바꾸면 `DB_VERSION`도 올려 주세요. 업데이트 전 앱이 새 표로 계산한 열량을 덮어쓰지 않게 해 줍니다. 앱은 열거나 다시 돌아올 때 새 버전이 있는지 확인하고, 있으면 '새 버전이 있어요 · 새로 고침' 알림을 띄웁니다. 앱 파일은 브라우저 캐시(GitHub Pages는 10분)를 건너뛰고 늘 서버에 새 버전인지 확인해서 받습니다.

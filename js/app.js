@@ -14,7 +14,7 @@ import { curOrdersTab, orderTabs, refreshSearch, renderOrders, renderSearch } fr
 import { batchFoldOpen, batchSort, keepOpen, openLot, pantryPrefs, setLotField } from './pantry.js';
 import { cardFile, paintCard, renderCard, renderReport } from './report.js';
 import { csv, openProfiles, refreshQuota, renderSettings, requestPersist, syncStatusText, updateBodyHints } from './settings.js';
-import { applyAutoDishes, closeSheet, guessMeal, ingCostText, mealDirty, openBatch, openLeftover, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
+import { allRequests, applyAutoDishes, closeSheet, guessMeal, ingCostText, mealDirty, openBatch, openLeftover, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
 
 const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch };
 export const currentView = () => {
@@ -835,7 +835,7 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'req-copy': {
-      const open = S.requests().filter((x) => !x.done);
+      const open = allRequests().filter((x) => !x.done);
       if (!open.length) return toast('아직 안 된 요청이 없어요');
       const text = open.map((x, i) => `${i + 1}. [${reqLabel(x.type)}] ${x.text}`).join('\n');
       try {

@@ -47,15 +47,37 @@ export const REQ_TYPES = [
   ['fix', '고쳐 주세요'],
 ];
 export const reqLabel = (k) => (REQ_TYPES.find((x) => x[0] === k) || REQ_TYPES[0])[1];
+/**
+ * 모든 사용자의 요청: 지금 사용자 것(mine)과, 이 기기에 받아 둔 다른 사용자 것(who = 이름).
+ * 요청은 적은 사용자 기록에 저장돼서, 사용자를 바꾸면 안 보여 '없어졌다'고 느껴졌어요.
+ */
+export function allRequests() {
+  const me = S.activeId();
+  const out = S.requests().map((r) => ({ ...r, mine: true }));
+  for (const p of S.profiles()) {
+    if (p.id === me) continue;
+    let theirs = [];
+    try {
+      theirs = S.peek(p.id, () => S.requests());
+    } catch {}
+    for (const r of theirs) out.push({ ...r, mine: false, who: p.name });
+  }
+  return out.sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+}
 export function requestList() {
-  const list = [...S.requests()].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+  const list = allRequests();
   if (!list.length) return '<p class="hint">아직 적은 요청이 없어요.</p>';
+  // 다른 사용자가 적은 요청은 보기만 해요 (그 사용자로 바꾸면 고치거나 지울 수 있어요)
   return `<ul class="req-list">${list
     .map(
       (r) => `<li class="${r.done ? 'done' : ''}">
-        <button type="button" class="req-ck plain" data-action="req-done" data-id="${esc(r.id)}" aria-pressed="${!!r.done}" aria-label="${r.done ? '반영됨, 다시 열기' : '반영됨으로 표시'}"><span class="box" aria-hidden="true">${r.done ? svg(P.check, 12, 3) : ''}</span></button>
-        <span class="req-body"><small class="muted">${reqLabel(r.type)} · ${T.shortDay(r.date || T.today())}${r.done ? ' · 반영됨' : ''}</small>${esc(r.text)}</span>
-        <button type="button" class="icon-btn plain sm" data-action="req-del" data-id="${esc(r.id)}" aria-label="요청 지우기">${svg(P.close, 14)}</button>
+        ${
+          r.mine
+            ? `<button type="button" class="req-ck plain" data-action="req-done" data-id="${esc(r.id)}" aria-pressed="${!!r.done}" aria-label="${r.done ? '반영됨, 다시 열기' : '반영됨으로 표시'}"><span class="box" aria-hidden="true">${r.done ? svg(P.check, 12, 3) : ''}</span></button>`
+            : `<span class="req-ck" aria-hidden="true"><span class="box ${r.done ? 'on' : ''}">${r.done ? svg(P.check, 12, 3) : ''}</span></span>`
+        }
+        <span class="req-body"><small class="muted">${reqLabel(r.type)} · ${T.shortDay(r.date || T.today())}${r.who ? ` · ${esc(r.who)}` : ''}${r.done ? ' · 반영됨' : r.hold ? ' · 검토 중' : ''}</small><span class="req-text">${esc(r.text)}</span>${r.reply ? `<span class="req-reply">↳ ${esc(r.reply)}</span>` : ''}</span>
+        ${r.mine ? `<button type="button" class="icon-btn plain sm" data-action="req-del" data-id="${esc(r.id)}" aria-label="요청 지우기">${svg(P.close, 14)}</button>` : ''}
       </li>`,
     )
     .join('')}</ul>`;
@@ -68,7 +90,7 @@ export function openRequests() {
       <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
       <h2>추가·수정 요청</h2><span></span>
     </div>
-    <p class="hint">앱에 더하고 싶은 기능이나 고칠 점을 적어 두세요. 이 사용자 기록과 함께 저장되고, 동기화하면 비공개 저장소에도 남아요.</p>
+    <p class="hint">앱에 더하고 싶은 기능이나 고칠 점을 적어 두세요. 동기화하면 비공개 저장소에 남고, 정기적으로 확인해서 반영하면 '반영됨'과 답글이 달려요.</p>
     <div class="seg cols2">${REQ_TYPES.map(([k, l]) => `<button type="button" class="chip" data-group="type" data-val="${k}">${l}</button>`).join('')}</div>
     <div class="field"><label for="r-text">내용</label>
       <textarea id="r-text" class="input" data-f="text" rows="4" maxlength="1000" placeholder="예) 홈에서 물 마신 양도 기록하고 싶어요"></textarea>

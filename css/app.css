@@ -831,7 +831,9 @@ li.todo.drag-src { opacity: .35; }
 .req-sec { border-top: 1px dashed var(--line); padding-top: 12px; }
 .req-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .req-list li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--t-sm); line-height: 1.5; }
-.req-list li.done .req-body { color: var(--muted); text-decoration: line-through; }
+.req-list li.done .req-text { color: var(--muted); text-decoration: line-through; }
+.req-reply { font-size: var(--t-xs); color: var(--accent); margin-top: 2px; }
+.req-ck .box.on { background: var(--accent, #2F6B4F); border-color: var(--accent, #2F6B4F); }
 .req-body { flex: 1; min-width: 0; display: flex; flex-direction: column; white-space: pre-wrap; overflow-wrap: anywhere; }
 .req-body small { font-size: var(--t-xs); text-decoration: none; }
 .req-ck { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
