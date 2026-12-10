@@ -298,12 +298,34 @@ export function menuQuantity(text, dish) {
   return 1;
 }
 
+// 메뉴를 쉼표·+·와/과/랑/하고로 나눠요 ('그릭요거트 1컵, 바나나 1개', '토스트랑 커피')
+// 붙어 있는 '랑·이랑·하고'도 나눠요. 붙은 '와·과'는 '사과'처럼 이름의 일부일 수 있어서 띄어 쓴 것만.
+const MENU_SPLIT = /\s*[,+·&]\s*|\s+(?:와|과|랑|이랑|하고)\s+|(?<=[가-힣])(?:이랑|랑|하고)\s+/;
+export const menuParts = (menu) =>
+  String(menu || '')
+    .split(MENU_SPLIT)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 /**
- * 메뉴 이름 → 자동으로 더할 음식 [{name, amt}] (확실하지 않으면 빈 목록)
- * 예) '김치찌개 백반' → 김치찌개 + 공기밥, '짜장면 곱빼기' → 짜장면 1.5, '교촌 허니콤보' → 후라이드치킨
+ * 메뉴 이름 → 자동으로 더할 음식 [{name, amt}] 또는 재료 [{name, ing: true, g}] (확실하지 않으면 빈 목록)
+ * 예) '김치찌개 백반' → 김치찌개 + 공기밥, '짜장면 곱빼기' → 짜장면 1.5, '교촌 허니콤보' → 후라이드치킨,
+ *     '그릭요거트 1컵, 바나나 1개' → 요거트 + 바나나 120g (나눈 조각마다 음식을 찾고, 없으면 재료로)
  */
 export function autoDishes(menu) {
   const text = String(menu || '').trim();
+  if (norm(text).length < 2) return [];
+  const parts = menuParts(text);
+  let out = [];
+  for (const p of parts.length > 1 ? parts : [text]) for (const x of autoPart(p)) if (!out.some((y) => y.name === x.name)) out.push(x);
+  out = out.slice(0, 6);
+  // 백반·정식이면 공기밥도 (밥이 이미 들어간 음식이면 빼고)
+  if (out.length && /백반|정식/.test(text) && !out.some((x) => /밥/.test(x.name))) out.push({ name: '공기밥', amt: 1 });
+  return out;
+}
+
+// 메뉴 한 조각 → 음식(들), 음식이 없으면 재료. 음식에 안 들어간 낱말이 재료 이름과 같으면 그 재료도 더해요 ('그릭요거트 바나나')
+function autoPart(text) {
   const q = norm(text);
   if (q.length < 2) return [];
   // 음식 이름이 통째로 들어 있는 곳을 긴 이름부터 겹치지 않게 골라요 ('순대국밥'은 국밥 하나, '김밥 라면'은 둘)
@@ -326,19 +348,30 @@ export function autoDishes(menu) {
     taken.push([h.start, h.end]);
     if (!picked.includes(h.d)) picked.push(h.d);
   }
-  let dishes = picked.slice(0, 3);
+  const dishes = picked.slice(0, 3);
   if (!dishes.length) {
     for (const [re, to] of MENU_RULES)
       if (re.test(text)) {
         const d = getDish(to(text));
-        if (d) dishes = [d];
+        if (d) return [{ name: d.name, amt: menuQuantity(text, d) }];
         break;
       }
+    return menuIngredients(text);
   }
-  if (!dishes.length) return menuIngredients(text);
   const out = dishes.map((d) => ({ name: d.name, amt: dishes.length === 1 ? menuQuantity(text, d) : 1 }));
-  // 백반·정식이면 공기밥도 (밥이 이미 들어간 음식이면 빼고)
-  if (/백반|정식/.test(text) && !dishes.some((d) => /밥/.test(d.name))) out.push({ name: '공기밥', amt: 1 });
+  // 음식 이름에 들어가지 않은 낱말 중 재료 이름과 똑같은 것 ('그릭요거트 바나나 1개' → 바나나)
+  const covered = taken.map(([a, b]) => q.slice(a, b));
+  const words = text.split(/\s+/);
+  for (let i = 0; i < words.length; i++) {
+    const m = words[i].match(AMT_RE);
+    const w = norm(m ? words[i].replace(m[0], '') : words[i]);
+    if (w.length < 2 || covered.some((k) => k.includes(w) || w.includes(k))) continue;
+    const food = exactFood(w);
+    if (!food || out.some((x) => x.name === food.name)) continue;
+    // 양은 같은 낱말('바나나1개')이나 바로 뒤 낱말('바나나 1개')에서
+    const am = m || ((words[i + 1] || '').match(AMT_RE) && words[i + 1].match(AMT_RE).index === 0 ? words[i + 1].match(AMT_RE) : null);
+    out.push(ingPortion(food, am ? amtNum(am[1]) : 1, am ? am[2] : ''));
+  }
   return out;
 }
 
@@ -376,7 +409,7 @@ function ingPortion(food, n, unit) {
 }
 export function menuIngredients(menu) {
   const out = [];
-  for (const part of String(menu || '').split(/\s*[,+·&]\s*|\s+(?:와|과|랑|하고)\s+/)) {
+  for (const part of menuParts(menu)) {
     let name = part;
     let n = 1;
     let unit = '';
@@ -516,6 +549,10 @@ export function refreshMealNutr(m) {
   if (!m.nutr && !m.noAuto && !m.batchId && !(m.dishes || []).length && !(m.type === 'home' && named)) {
     const auto = autoDishes(m.menu);
     if (auto.length) d = { ...m, dishes: auto };
+  } else if (!m.noAuto && !m.batchId && (m.dishes || []).length && m.dishes.every((x) => x.auto)) {
+    // 메뉴 이름으로 자동으로 넣은 음식만 있는데, 지금 읽으면 더 많이 찾는 경우 ('그릭요거트 1컵, 바나나 1개'의 바나나)
+    const auto = autoDishes(m.menu);
+    if (auto.length > m.dishes.length) d = { ...m, dishes: auto.map((x) => ({ ...x, auto: true })) };
   }
   const r = mealNutr(d);
   if (!r.n || !(Number(r.n.kcal) > 0)) return null;

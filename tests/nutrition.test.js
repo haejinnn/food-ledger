@@ -454,3 +454,22 @@ test('기록에서 찾은 음식 이름: 오코노미야끼, 김치국, 브레�
   assert.equal(N.autoDishes('콘베이컨치즈 브레드스틱')[0].name, '브레드스틱');
   assert.equal(N.autoDishes('치즈스틱')[0].name, '치즈스틱');
 });
+
+test('메뉴에 음식을 여러 개 적으면 모두 잡아요 (음식 + 재료가 섞여도)', () => {
+  freshUser();
+  const pick = (m) => N.autoDishes(m).map((x) => (x.ing ? `${x.name}:${x.g}g` : x.amt === 1 ? x.name : `${x.name}×${x.amt}`)).join('+');
+  // '요거트'는 음식 표, '바나나'는 재료 표에만 있어요. 전에는 음식을 찾으면 재료는 안 봐서 바나나가 빠졌어요
+  assert.equal(pick('그릭요거트 1컵, 바나나 1개'), `요거트+바나나:${N.findFood('바나나').ea}g`);
+  assert.equal(pick('그릭요거트 바나나 1개'), `요거트+바나나:${N.findFood('바나나').ea}g`); // 쉼표 없이도
+  assert.equal(pick('참치김밥 2줄, 라면'), '참치김밥×2+라면'); // 조각마다 양
+  assert.match(pick('토스트랑 커피'), /^토스트\+/); // 붙여 쓴 '랑'으로도 나눠요
+  assert.equal(pick('아보카도 1/3컵'), '아보카도:50g'); // 분수는 나누지 않아요
+  assert.equal(pick('사과 1개'), `사과:${N.findFood('사과').ea}g`); // '사과'의 '과'로 나누지 않아요
+  assert.equal(pick('순대국밥'), '국밥'); // 음식 이름에 들어간 낱말은 따로 안 더해요
+  assert.equal(pick('김치찌개 백반'), '김치찌개+공기밥');
+  // 예전에 하나만 잡혀 저장된 끼니도 다시 열면 채워요
+  const old = { id: 'x', date: '2026-12-01', meal: '아침', type: 'home', menu: '그릭요거트 1컵, 바나나 1개', dishes: [{ name: '요거트', amt: 1, auto: true }], nutr: { kcal: 150, c: 15, p: 10, f: 5 } };
+  const patch = N.refreshMealNutr(old);
+  assert.equal(patch.dishes.length, 2);
+  assert.ok(patch.nutr.kcal > 150);
+});
