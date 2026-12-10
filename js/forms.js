@@ -22,6 +22,7 @@ export function rescueToast() {
 export function openSheet(html) {
   rescueToast();
   sheet.innerHTML = html;
+  $$('textarea.grow', sheet).forEach(growText);
   if (!sheet.open) {
     sheet.showModal();
     // 창을 열면 브라우저가 첫 버튼(왼쪽 위 닫기 X)에 초점을 줘서, 아이폰에서는 X 둘레에 초점 테두리(동그라미)가 보여요.
@@ -33,13 +34,34 @@ export function openSheet(html) {
 export function closeSheet() {
   if (sheet.open) sheet.close();
 }
-export const sheetHead = (title, date) => `
+export const sheetHead = (title, date, menu = '') => `
   <div class="sheet-h">
     <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
     <h2>${title}</h2>
     <label class="visually-hidden" for="f-date">날짜</label>
     <input id="f-date" type="date" class="input date" data-f="date" value="${esc(date)}" max="${T.today()}" required>
+    ${menu}
   </div>`;
+/**
+ * 제목 오른쪽 '⋯' 메뉴: 삭제·다시 열기처럼 가끔 쓰는 버튼을 모아 창 아래를 짧게 해요.
+ * items: [{ action, label, id?, danger?, attrs? }] (없는 건 빼요)
+ */
+export function sheetMenu(items) {
+  const list = items.filter(Boolean);
+  if (!list.length) return '';
+  return `<div class="sheet-more">
+      <button type="button" class="icon-btn plain" data-action="sheet-menu" aria-label="더 보기" aria-haspopup="menu" aria-expanded="false">${svg(P.more, 20)}</button>
+      <div class="sheet-menu" role="menu" hidden>${list
+        .map((x) => `<button type="button" role="menuitem" class="${x.danger ? 'danger-text' : ''}" data-action="${x.action}"${x.id ? ` data-id="${esc(x.id)}"` : ''}${x.attrs || ''}>${x.label}</button>`)
+        .join('')}</div>
+    </div>`;
+}
+/** 메모 칸: 처음엔 한 줄, 적는 만큼 늘어나요 */
+export function growText(t) {
+  t.style.height = 'auto';
+  t.style.height = `${Math.max(48, t.scrollHeight + 2)}px`;
+}
+const delItem = (label = '이 기록 삭제') => ({ action: 'delete', label, danger: true });
 
 // ---------- 추가·수정 요청 ----------
 export const REQ_TYPES = [
@@ -143,7 +165,7 @@ export function openMeal(id, { meal = '', menu = '', type = '' } = {}) {
   F.prevBatch = rec ? rec.batchId || null : null;
   openSheet(`
   <form class="sheet-form" data-form="meal" novalidate>
-    ${sheetHead(F.isNew ? '끼니 기록' : '기록 수정', d.date)}
+    ${sheetHead(F.isNew ? '끼니 기록' : '기록 수정', d.date, F.isNew ? '' : sheetMenu([delItem()]))}
     <div class="meal-top">
       <div class="photo-pick sm" id="photo-pick">${svg(P.camera, 22, 1.6)}<span>사진</span>
         <input type="file" accept="image/*" data-f="photo" aria-label="사진 선택"></div>
@@ -180,7 +202,7 @@ export function openMeal(id, { meal = '', menu = '', type = '' } = {}) {
         .join('')}</div>
     </fieldset>
 
-    <details class="fold" id="home-box" open>
+    <details class="fold" id="home-box" ${F.isNew ? 'open' : ''}>
       <summary><h3 id="home-box-h">재료 원가로 계산</h3><b class="num fold-sum" id="home-total-sum"></b></summary>
       <div class="cost-box">
       <p class="hint" id="home-box-hint">구매한 품목에서 고르면 가격·용량이 채워져요. 쓴 양(g)을 적으면 그만큼만 계산해요.</p>
@@ -209,7 +231,7 @@ export function openMeal(id, { meal = '', menu = '', type = '' } = {}) {
       <p class="hint">배달·외식·편의점·카페 금액은 가계부 지출에 자동으로 들어가요.</p>
     </div>
 
-    <details class="fold" id="nutr-fold" ${!F.isNew || (d.dishes || []).length ? 'open' : ''}>
+    <details class="fold" id="nutr-fold" ${F.isNew && (d.dishes || []).length ? 'open' : ''}>
       <summary><h3>영양</h3><em class="ftag auto" id="nutr-auto-tag" hidden>자동</em><span class="nutr-sum num fold-sum" id="nutr-sum"></span></summary>
     <section class="nutr-box" id="nutr-box">
       <p class="hint" id="nutr-src"></p>
@@ -244,14 +266,13 @@ export function openMeal(id, { meal = '', menu = '', type = '' } = {}) {
         .join('')}</div>
     </div>
     <div class="field"><label for="f-memo">메모</label>
-      <textarea id="f-memo" class="input" data-f="memo" rows="2" placeholder="맛, 양, 다음엔 이렇게…" maxlength="300">${esc(d.memo)}</textarea>
+      <textarea id="f-memo" class="input grow" data-f="memo" rows="1" placeholder="맛, 양, 다음엔 이렇게…" maxlength="300">${esc(d.memo)}</textarea>
     </div>
     <label class="switch"><span>인스타 카드에 포함하기</span><input type="checkbox" data-f="inCard" ${d.inCard !== false ? 'checked' : ''}></label>
     <label class="switch" id="tpl-switch"><span>자주 먹는 메뉴로 저장<small>메뉴·유형·재료 구성을 다음에 한 번에 불러와요</small></span><input type="checkbox" data-f="saveTpl"></label>
       </div>
     </details>
     <button type="submit" class="btn block">저장하기</button>
-    ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
   </form>`);
   renderIngList();
   refreshMeal();
@@ -369,7 +390,9 @@ export function refreshMeal() {
   if (bt) d.cost = batchMealCost(bt, d.ingredients);
   else if (home && hasIng) d.cost = ingCost(d.ingredients);
   $('#home-total', sheet).textContent = won(d.cost);
-  $('#home-total-sum', sheet).textContent = won(d.cost);
+  // 접었을 때 한 줄 요약: '재료 2개 · ₩1,343'
+  const ingN = d.ingredients.filter((it) => (it.name || '').trim()).length;
+  $('#home-total-sum', sheet).textContent = `${ingN ? `재료 ${ingN}개 · ` : ''}${won(d.cost)}`;
   if ((d.dishes || []).some((x) => x.auto) && !autoAllowed()) d.dishes = d.dishes.filter((x) => !x.auto);
   $$('[data-f="cost"]', sheet).forEach((i) => {
     if (i !== document.activeElement) i.value = fmt(d.cost);
@@ -747,15 +770,25 @@ export function openBatch(id, preset = {}, fromTodo = null) {
       : `<p class="hint">지금까지 ${info.eaten}끼 먹었고 ${info.left}끼 남았어요.</p>`;
   openSheet(`
   <form class="sheet-form" data-form="batch" novalidate>
-    ${sheetHead(F.isNew ? '대량 조리 기록' : '대량 조리 수정', d.date)}
-    <p class="hint">한 번에 만들어 여러 끼에 나눠 먹는 음식이에요. 재료비는 여기서 한 번만 계산하고, 먹을 때는 끼니 기록에서 이 음식을 고르면 한 끼 몫만 들어가요.</p>
+    ${sheetHead(
+      F.isNew ? '대량 조리 기록' : '대량 조리 수정',
+      d.date,
+      F.isNew
+        ? ''
+        : sheetMenu([
+            rec.closed ? { action: 'batch-reopen', label: '다시 열기' } : { action: 'batch-leftover', id: rec.id, label: '남은 끼니 정리' },
+            delItem(),
+          ]),
+    )}
+    ${F.isNew ? '<p class="hint">한 번에 만들어 여러 끼에 나눠 먹는 음식이에요. 재료비는 여기서 한 번만 계산하고, 먹을 때는 끼니 기록에서 이 음식을 고르면 한 끼 몫만 들어가요.</p>' : ''}
     ${status}
     <div class="field"><label for="b-menu">메뉴</label>
       <input id="b-menu" class="input" data-f="menu" value="${esc(d.menu)}" placeholder="예) 카레, 닭가슴살 볶음밥" maxlength="60" autocomplete="off">
       <div class="recipe-hint" id="b-recipe"></div>
     </div>
+    <details class="fold" id="b-ing-fold" ${F.isNew || !d.ingredients.length ? 'open' : ''}>
+      <summary><h3>재료 · 영양</h3><b class="num fold-sum" id="b-ing-sum"></b></summary>
     <section class="cost-box">
-      <div class="row"><h3>재료</h3></div>
       <div class="ing head" aria-hidden="true"><span>재료</span><span class="r">산 가격</span><span class="r">쓴 양</span><span></span></div>
       <div id="ing-list"></div>
       <div class="ing-picker" id="ing-picker" hidden>
@@ -788,31 +821,27 @@ export function openBatch(id, preset = {}, fromTodo = null) {
         </details>
       </div>
     </section>
-    <div class="field"><label for="b-serv">몇 끼 분량</label>
-      <div class="serv-row">
+    </details>
+    <div class="line-field"><label for="b-serv">몇 끼 분량</label>
+      <div class="serv-row sm">
         <button type="button" class="icon-btn" data-action="serv" data-n="-1" aria-label="한 끼 줄이기">−</button>
         <input id="b-serv" class="input num" data-f="servings" inputmode="numeric" value="${esc(String(d.servings))}">
         <button type="button" class="icon-btn" data-action="serv" data-n="1" aria-label="한 끼 늘리기">+</button>
-        <b class="num per" id="b-per"></b>
       </div>
-      <p class="hint">다 먹기 전에 끝내면 실제로 먹은 끼니 수로 다시 나눠요.</p>
+      <b class="num per" id="b-per"></b>
     </div>
-    <fieldset><legend>종류</legend>
-      <div class="seg cols3">${PL.BATCH_KINDS.map(([k, l]) => `<button type="button" class="chip" data-group="kind" data-val="${k}">${l}</button>`).join('')}</div>
-    </fieldset>
-    <fieldset><legend>보관</legend>
-      <div class="seg cols2"><button type="button" class="chip" data-group="storage" data-val="fridge">냉장 (4일 안에)</button><button type="button" class="chip" data-group="storage" data-val="freezer">냉동 (한 달 안에)</button></div>
-    </fieldset>
+    <div class="grid2 kind-store">
+      <fieldset><legend>종류</legend>
+        <div class="seg cols3">${PL.BATCH_KINDS.map(([k, l]) => `<button type="button" class="chip" data-group="kind" data-val="${k}">${l}</button>`).join('')}</div>
+      </fieldset>
+      <fieldset><legend>보관 <small class="muted" id="b-keep"></small></legend>
+        <div class="seg cols2"><button type="button" class="chip" data-group="storage" data-val="fridge">냉장</button><button type="button" class="chip" data-group="storage" data-val="freezer">냉동</button></div>
+      </fieldset>
+    </div>
     <div class="field"><label for="b-memo">메모</label>
-      <textarea id="b-memo" class="input" data-f="memo" rows="2" maxlength="300" placeholder="양념, 소분 방법…">${esc(d.memo || '')}</textarea>
+      <textarea id="b-memo" class="input grow" data-f="memo" rows="1" maxlength="300" placeholder="양념, 소분 방법…">${esc(d.memo || '')}</textarea>
     </div>
     <button type="submit" class="btn block">저장하기</button>
-    ${
-      F.isNew
-        ? ''
-        : `${rec.closed ? `<button type="button" class="btn block ghost" data-action="batch-reopen">다시 열기</button>` : `<button type="button" class="btn block ghost" data-action="batch-leftover" data-id="${esc(rec.id)}">남은 끼니 정리</button>`}
-    <button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`
-    }
   </form>`);
   renderIngList();
   refreshBatch();
@@ -849,6 +878,12 @@ export function refreshBatch() {
         ? '재료 용량을 알면 영양도 자동으로 계산해요. 아래 직접 적기도 돼요.'
         : '재료를 추가하면 영양이 자동으로 계산돼요.';
   $('#nutr-unknown', sheet).innerHTML = total.manual ? '' : unknownHtml(total.unknown);
+  // 접었을 때 한 줄 요약: '₩15,415 · 한 끼 676kcal' (열량을 모르면 '재료 6개 · ₩15,415')
+  const ingN = d.ingredients.filter((it) => (it.name || '').trim()).length;
+  const sum = $('#b-ing-sum', sheet);
+  if (sum) sum.textContent = (one ? [won(d.cost), `한 끼 ${N.kcalText(one.kcal)}`] : [ingN ? `재료 ${ingN}개` : '', won(d.cost)]).filter(Boolean).join(' · ');
+  const keep = $('#b-keep', sheet);
+  if (keep) keep.textContent = d.storage === 'freezer' ? '한 달 안에' : '4일 안에';
 }
 
 // 대량 조리 전체 영양: 직접 적은 한 끼 값 × 끼니 수, 없으면 재료 합계
@@ -932,7 +967,7 @@ export function openWorkout(id) {
   F.recent = F.isNew ? recentWorkouts() : [];
   openSheet(`
   <form class="sheet-form" data-form="workout" novalidate>
-    ${sheetHead(F.isNew ? '운동 기록' : '운동 수정', d.date)}
+    ${sheetHead(F.isNew ? '운동 기록' : '운동 수정', d.date, F.isNew ? '' : sheetMenu([delItem()]))}
     ${
       F.recent.length
         ? `<div class="field"><span class="lbl">지난 기록 불러오기</span><div class="chips scroll-line">${F.recent
@@ -964,10 +999,9 @@ export function openWorkout(id) {
       <p class="hint" id="wk-kcal-hint"></p>
     </div>
     <div class="field"><label for="w-memo">메모</label>
-      <textarea id="w-memo" class="input" data-f="memo" rows="2" maxlength="300" placeholder="루틴, 컨디션…">${esc(d.memo || '')}</textarea>
+      <textarea id="w-memo" class="input grow" data-f="memo" rows="1" maxlength="300" placeholder="루틴, 컨디션…">${esc(d.memo || '')}</textarea>
     </div>
     <button type="submit" class="btn block">저장하기</button>
-    ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
   </form>`);
   refreshWorkout();
 }
@@ -1028,7 +1062,9 @@ export function openPurchase(id, preset = {}, fromTodo = null) {
   const storeChips = [...STORE_PRESETS, ...stores.filter((v) => !STORE_PRESETS.includes(v)).slice(0, 3)];
   openSheet(`
   <form class="sheet-form" data-form="purchase" novalidate>
-    ${sheetHead(F.isNew ? '장보기·구매 기록' : '구매 수정', d.date)}
+    ${sheetHead(F.isNew ? '장보기·구매 기록' : '구매 수정', d.date, F.isNew ? '' : sheetMenu([delItem()]))}
+    <details class="fold scan-fold" ${F.isNew ? 'open' : ''}>
+      <summary><h3>영수증·주문 내역 캡처로 채우기</h3></summary>
     <section class="scan-box">
       <div class="scan-head">${svg(P.receipt, 26, 1.6)}
         <span><b>영수증·주문 내역 캡처로 채우기</b><small>여러 장도 한 번에 돼요. 복사한 이미지는 붙여넣기(PC는 ⌘/Ctrl+V). 이미지는 이 기기 밖으로 나가지 않아요</small></span>
@@ -1040,6 +1076,7 @@ export function openPurchase(id, preset = {}, fromTodo = null) {
       <div class="scan-thumbs" id="scan-thumbs"></div>
       <p class="hint" id="scan-status" role="status" aria-live="polite"></p>
     </section>
+    </details>
     <fieldset><legend>분류</legend>
       <div class="seg one-line">${Object.entries(CATS)
         .map(([k, c]) => `<button type="button" class="chip" data-group="category" data-val="${k}">${c.label}</button>`)
@@ -1049,9 +1086,9 @@ export function openPurchase(id, preset = {}, fromTodo = null) {
     <fieldset><legend>구매처</legend>
       <div class="chips store-chips scroll-line">${storeChips
         .map((v) => `<button type="button" class="chip" data-action="pick-store" data-val="${esc(v)}">${esc(v)}</button>`)
-        .join('')}</div>
+        .join('')}<button type="button" class="chip" data-action="store-own" id="store-own">직접 입력</button></div>
     </fieldset>
-    <div class="field"><label for="p-store" class="visually-hidden">구매처 직접 입력</label>
+    <div class="field" id="p-store-f" ${d.store && !storeChips.includes(d.store) ? '' : 'hidden'}><label for="p-store" class="visually-hidden">구매처 직접 입력</label>
       <input id="p-store" class="input" data-f="store" value="${esc(d.store)}" list="dl-store" placeholder="직접 입력 (예: 이마트 성수점, 동네 정육점)" maxlength="40">
       <datalist id="dl-store">${stores.map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist>
     </div>
@@ -1069,10 +1106,9 @@ export function openPurchase(id, preset = {}, fromTodo = null) {
       <p class="hint" id="amount-hint"></p>
     </div>
     <div class="field"><label for="p-memo">메모</label>
-      <textarea id="p-memo" class="input" data-f="memo" rows="2" maxlength="300">${esc(d.memo)}</textarea>
+      <textarea id="p-memo" class="input grow" data-f="memo" rows="1" maxlength="300">${esc(d.memo)}</textarea>
     </div>
     <button type="submit" class="btn block">저장하기</button>
-    ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
   </form>`);
   renderItemList();
   refreshPurchase();
@@ -1105,7 +1141,7 @@ export function openStock(id) {
   const d = F.d;
   openSheet(`
   <form class="sheet-form" data-form="stock" novalidate>
-    ${sheetHead(F.isNew ? '있던 재료 등록' : '등록한 재료 고치기', d.date)}
+    ${sheetHead(F.isNew ? '있던 재료 등록' : '등록한 재료 고치기', d.date, F.isNew ? '' : sheetMenu([delItem()]))}
     <p class="hint">장보기 없이 집에 원래 있던 재료를 냉장고에 넣어요. 지출에는 들어가지 않아요.</p>
     <section class="cost-box">
       <div class="row"><h3>재료</h3><span class="hint">용량을 적으면 남은 양을 계산해요</span></div>
@@ -1114,10 +1150,9 @@ export function openStock(id) {
       <button type="button" class="link-btn self-start" data-action="add-item">+ 재료 추가</button>
     </section>
     <div class="field"><label for="s-memo">메모</label>
-      <textarea id="s-memo" class="input" data-f="memo" rows="2" maxlength="300" placeholder="예) 엄마가 주신 반찬 재료">${esc(d.memo || '')}</textarea>
+      <textarea id="s-memo" class="input grow" data-f="memo" rows="1" maxlength="300" placeholder="예) 엄마가 주신 반찬 재료">${esc(d.memo || '')}</textarea>
     </div>
     <button type="submit" class="btn block">저장하기</button>
-    ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`}
   </form>`);
   renderItemList();
   if (F.isNew) $('#item-list .nm', sheet)?.focus();
@@ -1140,6 +1175,8 @@ export function refreshPurchase() {
   const d = F.d;
   $$('[data-group]', sheet).forEach((b) => b.setAttribute('aria-pressed', String(d[b.dataset.group] === b.dataset.val)));
   $$('[data-action="pick-store"]', sheet).forEach((b) => b.setAttribute('aria-pressed', String((d.store || '').trim() === b.dataset.val)));
+  const own = $('#store-own', sheet);
+  if (own) own.setAttribute('aria-pressed', String(!$('#p-store-f', sheet).hidden));
   $('#dup-hint', sheet).hidden = !['delivery', 'dineout', 'cafe'].includes(d.category);
   const itemsSum = T.sum(d.items, (i) => i.price);
   if (d.items.length && !F.amountTouched) d.amount = itemsSum;

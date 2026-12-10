@@ -4,7 +4,7 @@ import * as T from './stats.js';
 import * as PL from './plan.js';
 import { $, $$, F, P, esc, num, setF, sheet, state, svg, toast, undoToast } from './ui.js';
 import { names } from './orders.js';
-import { closeSheet, openSheet } from './forms.js';
+import { closeSheet, openSheet, sheetMenu } from './forms.js';
 import { drag } from './app.js';
 
 // ---------- 준비할 일 ----------
@@ -184,6 +184,7 @@ export function openTodo(id, preset = {}) {
     <div class="sheet-h">
       <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
       <h2>${F.isNew ? '할 일 추가' : '할 일 고치기'}</h2>
+      ${F.isNew ? '' : sheetMenu([{ action: 'delete', label: '이 할 일 삭제', danger: true }])}
     </div>
     <fieldset><legend class="visually-hidden">종류</legend>
       <div class="seg cols4">${Object.entries(S.TODO_KINDS)
@@ -236,7 +237,6 @@ export function openTodo(id, preset = {}) {
       <textarea id="td-memo" class="input" data-f="memo" rows="1" maxlength="200" placeholder="메모 (순서, 양념…)">${esc(d.memo || '')}</textarea>
     </div>
     <button type="submit" class="btn block">저장하기</button>
-    ${F.isNew ? '' : `<button type="button" class="btn block danger" data-action="delete">이 할 일 삭제</button>`}
   </form>`);
   refreshTodo();
   if (F.isNew && !d.title) $('#td-title', sheet).focus();

@@ -6,7 +6,7 @@ import * as N from './nutrition.js';
 import * as PL from './plan.js';
 import * as DS from './design.js';
 import { CAT_ICON, P, badge, esc, fmt, setF, state, svg, toast, view, won } from './ui.js';
-import { openSheet } from './forms.js';
+import { openSheet, sheetMenu } from './forms.js';
 import { render } from './app.js';
 
 // 만들어 둔 음식 한 끼 열량 (재료를 안 적었으면 음식 표 1인분으로 어림해서 ≈)
@@ -310,6 +310,7 @@ export function openLot(pid, i) {
     <div class="sheet-h">
       <button type="button" class="icon-btn plain" data-action="close" aria-label="닫기">${svg(P.close)}</button>
       <h2>${esc(l.name)}</h2>
+      ${sheetMenu([{ action: l.stock ? 'edit-stock' : 'edit-purchase', id: l.pid, label: l.stock ? '등록한 재료 고치기' : '구매 기록 보기' }])}
     </div>
     <div class="lot-stats">
       <div><span class="k">${l.stock ? '등록한 양' : '산 양'}</span><b class="num">${l.kind === 'pt' ? '–' : amt(l.amount)}</b></div>
@@ -354,7 +355,6 @@ export function openLot(pid, i) {
         : '<p class="hint">아직 끼니 기록에 재료로 쓴 적이 없어요.</p>'
     }
     ${l.done ? '' : doneBtn(l, 'btn block ghost', '다 썼어요')}
-    <button type="button" class="btn block ghost" data-action="${l.stock ? 'edit-stock' : 'edit-purchase'}" data-id="${esc(l.pid)}">${l.stock ? '등록한 재료 고치기' : '구매 기록 보기'}</button>
   </div>`);
 }
 

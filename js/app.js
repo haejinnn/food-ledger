@@ -14,13 +14,20 @@ import { curOrdersTab, orderTabs, refreshSearch, renderOrders, renderSearch } fr
 import { batchFoldOpen, batchSort, keepOpen, openLot, pantryPrefs, setLotField } from './pantry.js';
 import { cardFile, paintCard, renderCard, renderReport } from './report.js';
 import { csv, openProfiles, refreshQuota, renderSettings, requestPersist, syncStatusText, updateBodyHints } from './settings.js';
-import { allRequests, applyAutoDishes, closeSheet, guessMeal, ingCostText, mealDirty, openBatch, openLeftover, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
+import { allRequests, applyAutoDishes, closeSheet, growText, guessMeal, ingCostText, mealDirty, openBatch, openLeftover, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
 
 const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch };
 export const currentView = () => {
   const v = location.hash.slice(1).split('/')[0];
   return VIEWS[v] ? v : 'home';
 };
+
+// ---- 세부 창 제목 옆 '⋯' 메뉴 닫기 ----
+function closeSheetMenu(menu) {
+  menu.hidden = true;
+  const b = menu.previousElementSibling;
+  if (b) b.setAttribute('aria-expanded', 'false');
+}
 
 // ---- 가로 스크롤 위치 지키기 ----
 // 필터 칩을 누르면 화면을 새로 그려서 가로 줄이 맨 앞으로 돌아가요. 그리기 전 위치를 기억했다가 되돌려요.
@@ -115,6 +122,7 @@ function refreshForm() {
 }
 
 sheet.addEventListener('input', (e) => {
+  if (e.target.matches('textarea.grow')) growText(e.target); // 메모 칸은 적는 만큼 늘어나요
   if (!F) return;
   const el = e.target;
   if (el.dataset.ing) {
@@ -407,6 +415,9 @@ document.addEventListener('click', async (e) => {
     if (F.kind === 'meal' && groupBtn.dataset.group === 'type') applyAutoDishes();
     return;
   }
+  // 열린 '⋯' 메뉴는 바깥을 누르거나 메뉴 항목을 고르면 닫혀요
+  const openMenu = document.querySelector('.sheet-menu:not([hidden])');
+  if (openMenu && (!e.target.closest('.sheet-more') || e.target.closest('[role="menuitem"]'))) closeSheetMenu(openMenu);
   const btn = e.target.closest('[data-action]');
   if (!btn || btn.disabled) return;
   const a = btn.dataset.action;
@@ -1039,10 +1050,28 @@ document.addEventListener('click', async (e) => {
       if (!t) return;
       return removeWithUndo('templates', t.id, `'${t.menu}'을(를) 뺐어요`);
     }
+    case 'sheet-menu': {
+      const menu = btn.nextElementSibling;
+      if (!menu.hidden) return closeSheetMenu(menu);
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      return menu.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
+    }
     case 'pick-store':
       F.d.store = (F.d.store || '').trim() === btn.dataset.val ? '' : btn.dataset.val;
       $('#p-store', sheet).value = F.d.store;
+      $('#p-store-f', sheet).hidden = true;
       return refreshPurchase();
+    case 'store-own': {
+      // 목록에 없는 구매처는 '직접 입력'을 눌러 적어요
+      $('#p-store-f', sheet).hidden = false;
+      if ($$('[data-action="pick-store"]', sheet).some((b) => b.dataset.val === (F.d.store || '').trim())) {
+        F.d.store = '';
+        $('#p-store', sheet).value = '';
+        refreshPurchase();
+      }
+      return $('#p-store', sheet).focus();
+    }
     case 'del-item':
       F.d.items.splice(Number(btn.closest('.item-row').dataset.i), 1);
       renderItemList();

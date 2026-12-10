@@ -1014,3 +1014,28 @@ legend.legend-row { display: flex; align-items: center; justify-content: space-b
 .lo-step b { min-width: 1.6em; text-align: center; font-size: var(--t-md); }
 .lo-check { color: var(--accent); display: inline-flex; width: 28px; justify-content: center; }
 .mini-btns { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 4px; }
+
+/* 세부 창 제목 옆 '⋯' 메뉴: 삭제·다시 열기처럼 가끔 쓰는 버튼 */
+.sheet-more { position: relative; flex: none; }
+.sheet-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 168px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 8px 24px rgba(27, 26, 23, .14); padding: 4px; display: flex; flex-direction: column; }
+.sheet-menu[hidden] { display: none; }
+.sheet-menu [role="menuitem"] { text-align: left; background: none; border: 0; padding: 12px 14px; border-radius: var(--r-sm); font-size: var(--t-md); color: var(--ink); cursor: pointer; }
+.sheet-menu [role="menuitem"]:hover, .sheet-menu [role="menuitem"]:focus-visible { background: var(--soft); outline: none; }
+.sheet-menu .danger-text { color: var(--warn, #B5432C); }
+/* 메모: 처음엔 한 줄, 적는 만큼 늘어나요 */
+textarea.input.grow { flex: none; min-height: 48px; height: 48px; padding-top: 13px; padding-bottom: 12px; resize: none; overflow: hidden; line-height: 1.5; }
+/* 대량 조리: 몇 끼 분량은 한 줄, 종류·보관은 두 칸 */
+.line-field { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.line-field > label { font-size: var(--t-sm); font-weight: 700; }
+.line-field .per { text-align: right; color: var(--accent); font-size: var(--t-sm); }
+.serv-row.sm { display: grid; grid-template-columns: 40px 56px 40px; gap: 6px; }
+.serv-row.sm .icon-btn { width: 40px; height: 40px; border-radius: var(--r-md); font-size: var(--t-lg); }
+.serv-row.sm .input { width: 56px; height: 40px; padding: 0 4px; }
+.kind-store { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; align-items: start; }
+.kind-store .seg .chip { padding: 0 2px; font-size: var(--t-sm); white-space: nowrap; }
+.kind-store legend small { font-weight: 500; }
+/* 구매: 고칠 때 캡처 상자는 접어 둬요 */
+details.scan-fold > .scan-box { border: 0; border-top: 1px solid var(--line2); border-radius: 0 0 var(--r-lg) var(--r-lg); background: none; margin: 0; }
+/* 접는 상자 제목은 한 줄, 요약은 오른쪽에서 넘치면 말줄임 */
+details.fold > summary h3 { flex: none; white-space: nowrap; }
+details.fold > summary .fold-sum { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
