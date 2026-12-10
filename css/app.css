@@ -172,8 +172,16 @@ button { -webkit-tap-highlight-color: transparent; }
 .sheet-form { display: flex; flex-direction: column; gap: 18px; padding: 0 20px calc(28px + env(safe-area-inset-bottom)); }
 .sheet-h { position: sticky; top: 0; z-index: 2; background: var(--ground); display: flex; align-items: center; gap: 6px; padding: calc(10px + env(safe-area-inset-top)) 0 10px; margin: 0 -8px; }
 .sheet-h h2 { margin: 0; font-size: var(--t-md); flex: 1; }
-.input.date { width: auto; height: 40px; font-size: var(--t-sm); padding: 0 10px; }
+.input.date { height: 40px; font-size: var(--t-sm); padding: 0 10px; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+/* 아이폰 Safari는 날짜·시간 칸을 정해 준 폭과 상관없이 글자만큼 넓게 그려서, 세부 창이 화면보다 넓어지고
+   손가락에 따라 옆으로 밀려요. 기본 모양을 끄고 칸 폭 안에 머물게 해요 (누르면 날짜 고르기는 그대로 떠요) */
+input[type="date"], input[type="time"], input[type="datetime-local"] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
+input::-webkit-date-and-time-value { text-align: left; min-height: 1.4em; }
+.input.date { width: 132px; }
+/* 그래도 넘치는 게 있으면 잘라서, 창과 화면이 옆으로 움직이지 않게 해요 */
+html, body { overflow-x: clip; }
+.sheet { overflow-x: hidden; }
 legend, .field > label, .field > .lbl { font-size: var(--t-sm); font-weight: 700; padding: 0; margin-bottom: 8px; display: block; }
 .field { display: flex; flex-direction: column; }
 .field > .hint { margin-top: 6px; }
