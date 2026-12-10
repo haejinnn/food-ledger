@@ -600,6 +600,92 @@ export async function saveMeal() {
   toast(isNew ? '기록했어요' : '수정했어요');
 }
 
+// ---------- 만들어 둔 음식: 남은 끼니 정리 (작은 창) ----------
+// 남은 끼니를 '다른 사람이 먹었어요 · 기록 없이 내가 먹었어요 · 버렸어요'로 나눠요. 처음엔 모두 '다른 사람'.
+// 한 줄을 누르면 남은 끼니를 모두 그걸로, −/+로 나눌 수 있어요 (합은 늘 남은 끼니 수).
+let mini = null;
+export function openLeftover(id) {
+  const b = S.getBatch(id);
+  if (!b || b.closed) return;
+  const info = T.batchInfo(b);
+  const left = info.left;
+  if (!left) return;
+  const n = { other: left, me: 0, waste: 0 };
+  const order = T.LEFTOVER_KINDS.map(([k]) => k);
+  if (!mini) {
+    mini = document.createElement('dialog');
+    mini.className = 'mini';
+    mini.setAttribute('aria-label', '남은 끼니 정리');
+    document.body.appendChild(mini);
+    mini.addEventListener('click', (e) => {
+      if (e.target === mini) mini.close(); // 바깥(어두운 곳)을 누르면 닫혀요
+    });
+  }
+  const paint = () => {
+    const used = info.eaten + n.other + n.me;
+    const per = used ? (Number(b.cost) || 0) / used : 0;
+    mini.innerHTML = `<form class="mini-form" novalidate>
+      <h2>남은 ${left}끼는 어떻게 됐나요?</h2>
+      <p class="hint m0">${esc(b.menu)} · ${info.servings}끼 중 ${info.eaten}끼 기록함</p>
+      <div class="lo-list">${T.LEFTOVER_KINDS.map(
+        ([k, label, hint]) => `<div class="lo-row ${n[k] ? 'on' : ''}">
+          <button type="button" class="lo-name plain" data-lo-all="${k}" aria-pressed="${n[k] === left}"><b>${label}</b><small>${hint}</small></button>
+          ${
+            left > 1
+              ? `<span class="lo-step"><button type="button" class="icon-btn sm" data-lo-k="${k}" data-lo-d="-1" aria-label="${label} 한 끼 빼기" ${n[k] ? '' : 'disabled'}>−</button><b class="num">${n[k]}</b><button type="button" class="icon-btn sm" data-lo-k="${k}" data-lo-d="1" aria-label="${label} 한 끼 더하기" ${n[k] < left ? '' : 'disabled'}>+</button></span>`
+              : `<span class="lo-check" aria-hidden="true">${n[k] ? svg(P.check, 18, 2.4) : ''}</span>`
+          }
+        </div>`,
+      ).join('')}</div>
+      <p class="hint m0">${used ? `재료비 ${won(b.cost)}를 먹은 ${used}끼에 나눠 한 끼 <b class="num">${won(per)}</b>` : '먹은 끼니가 없어서 재료비는 모두 버린 것으로 남아요'}</p>
+      <div class="mini-btns"><button type="button" class="btn ghost" data-lo-cancel>취소</button><button type="submit" class="btn">정리하기</button></div>
+    </form>`;
+  };
+  paint();
+  const onClick = (e) => {
+    const all = e.target.closest('[data-lo-all]');
+    const step = e.target.closest('[data-lo-k]');
+    if (e.target.closest('[data-lo-cancel]')) return mini.close();
+    if (all) {
+      for (const k of order) n[k] = k === all.dataset.loAll ? left : 0;
+    } else if (step) {
+      const k = step.dataset.loK;
+      if (Number(step.dataset.loD) > 0) {
+        // 더하면 다른 줄(다른 사람 → 기록 없이 → 버림 순)에서 한 끼 가져와요
+        const from = order.find((x) => x !== k && n[x] > 0);
+        if (!from) return;
+        n[from]--;
+        n[k]++;
+      } else {
+        if (!n[k]) return;
+        // 빼면 다른 줄(처음 줄, 그게 자기면 다음 줄)로 돌려줘요
+        const to = order.find((x) => x !== k);
+        n[k]--;
+        n[to]++;
+      }
+    } else return;
+    paint();
+  };
+  const onSubmit = (e) => {
+    e.preventDefault();
+    mini.close();
+    if (sheet.open) closeSheet();
+    const fresh = S.getBatch(id);
+    if (!fresh || fresh.closed) return;
+    S.upsert('batches', { ...fresh, closed: n.waste === left ? 'discarded' : 'settled', closedAt: T.today(), leftover: { ...n } });
+    settleBatch(id);
+    toast(`${fresh.menu} 남은 ${left}끼를 정리했어요`);
+  };
+  mini.addEventListener('click', onClick);
+  mini.addEventListener('submit', onSubmit);
+  mini.addEventListener('close', () => {
+    mini.removeEventListener('click', onClick);
+    mini.removeEventListener('submit', onSubmit);
+  }, { once: true });
+  mini.showModal();
+  mini.focus({ preventScroll: true });
+}
+
 // ---------- 대량 조리 ----------
 // 다 먹으면 자동으로 끝내고, 끝난 음식은 실제로 먹은 끼니 수로 재료비를 다시 나눠 각 끼니 원가를 맞춥니다.
 export function settleBatch(id) {
@@ -635,7 +721,7 @@ export function openBatch(id, preset = {}, fromTodo = null) {
   const status = !info
     ? ''
     : rec.closed
-      ? `<p class="hint warn-box">${rec.closed === 'discarded' ? '남은 건 버린 것으로 끝냈어요.' : '다 먹었어요.'} 재료비는 실제로 먹은 ${info.eaten}끼에 나눠 한 끼 ${won(info.per)}이에요.</p>`
+      ? `<p class="hint warn-box">${T.leftoverText(rec) ? `끝냈어요 (${T.leftoverText(rec)}).` : '다 먹었어요.'} 재료비는 실제로 먹은 ${info.eaten + info.other + info.me}끼에 나눠 한 끼 ${won(info.per)}이에요.</p>`
       : `<p class="hint">지금까지 ${info.eaten}끼 먹었고 ${info.left}끼 남았어요.</p>`;
   openSheet(`
   <form class="sheet-form" data-form="batch" novalidate>
@@ -702,7 +788,7 @@ export function openBatch(id, preset = {}, fromTodo = null) {
     ${
       F.isNew
         ? ''
-        : `${rec.closed ? `<button type="button" class="btn block ghost" data-action="batch-reopen">다시 열기</button>` : `<button type="button" class="btn block ghost" data-action="batch-discard" data-id="${esc(rec.id)}">남은 건 버렸어요</button>`}
+        : `${rec.closed ? `<button type="button" class="btn block ghost" data-action="batch-reopen">다시 열기</button>` : `<button type="button" class="btn block ghost" data-action="batch-leftover" data-id="${esc(rec.id)}">남은 끼니 정리</button>`}
     <button type="button" class="btn block danger" data-action="delete">이 기록 삭제</button>`
     }
   </form>`);

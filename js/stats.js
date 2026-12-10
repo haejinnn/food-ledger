@@ -506,16 +506,38 @@ export function pantryView(lots, { filter = 'all', sort = 'old' } = {}) {
 
 // ---- 대량 조리 ----
 // 열려 있는 동안은 '계획한 끼니 수'로 나누고, 끝나면 '실제로 먹은 끼니 수'로 다시 나눠요.
+// 남은 끼니를 정리할 때 다른 사람이 먹었거나(other) 기록 없이 내가 먹은(me) 끼니도 먹은 것으로 치고,
+// 버린 끼니(waste)만 빼고 나눠요. 예전에 '버렸어요'로 끝낸 기록(leftover 없음)은 남은 걸 모두 버린 것으로 봐요.
+export const LEFTOVER_KINDS = [
+  ['other', '다른 사람이 먹었어요', '가족 몫 · 내 한 끼 값은 그대로'],
+  ['me', '기록 없이 내가 먹었어요', '먹은 끼니로 쳐요'],
+  ['waste', '버렸어요', '버린 만큼 한 끼 값이 올라요'],
+];
+export function batchLeftover(b) {
+  const lo = (b && b.closed && b.leftover) || {};
+  return { other: Math.max(0, Number(lo.other) || 0), me: Math.max(0, Number(lo.me) || 0), waste: Math.max(0, Number(lo.waste) || 0) };
+}
 export function batchInfo(b) {
   const eaten = meals().filter((m) => m.batchId === b.id).length;
   const servings = Math.max(1, Number(b.servings) || 1);
   const cost = Number(b.cost) || 0;
   const left = b.closed ? 0 : Math.max(0, servings - eaten);
-  const per = b.closed && eaten ? cost / eaten : cost / servings;
+  const lo = batchLeftover(b);
+  const used = eaten + lo.other + lo.me; // 실제로 누군가 먹은 끼니
+  const per = b.closed && used ? cost / used : cost / servings;
   const age = Math.round((parse(today()) - parse(b.date)) / 86400000);
   const limit = b.storage === 'freezer' ? 30 : 4;
-  return { eaten, servings, left, per, age, limit, old: !b.closed && age >= limit };
+  return { eaten, servings, left, per, age, limit, old: !b.closed && age >= limit, ...lo };
 }
+/** 정리한 남은 끼니 글자: '2끼 다른 사람 · 1끼 버림' (예전 '버렸어요' 기록은 '남은 건 버림') */
+export function leftoverText(b) {
+  if (!b || !b.closed) return '';
+  if (!b.leftover) return b.closed === 'discarded' ? '남은 건 버림' : '';
+  const lo = batchLeftover(b);
+  return [lo.other && `${lo.other}끼 다른 사람`, lo.me && `${lo.me}끼 기록 없이 먹음`, lo.waste && `${lo.waste}끼 버림`].filter(Boolean).join(' · ');
+}
+/** 이 음식에서 버린 끼니가 있었는지 (리포트의 '남겨서 버림') */
+export const batchWasted = (b) => !!b && (b.leftover ? batchLeftover(b).waste > 0 : b.closed === 'discarded');
 
 export const BATCH_SORTS = [
   ['old', '오래된 순'],

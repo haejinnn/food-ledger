@@ -44,7 +44,7 @@ export function batchReport(month, deliveryAvg) {
   if (!made.length && !eaten.length) return '';
   const avg = eaten.length ? T.sum(eaten, (m) => m.cost) / eaten.length : 0;
   const save = deliveryAvg > 0 && avg > 0 ? deliveryAvg - avg : 0;
-  const wasted = made.filter((b) => b.closed === 'discarded').length;
+  const wasted = made.filter(T.batchWasted).length;
   return `<section class="card">
     <h2 class="h-sm">대량 조리</h2>
     <div class="kv"><span>만든 횟수</span><span><b>${made.length}번</b>${wasted ? ` <small class="muted">(남겨서 버림 ${wasted}번)</small>` : ''}</span></div>

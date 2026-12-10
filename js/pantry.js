@@ -105,14 +105,14 @@ export function batchList(bs) {
           </button>
           <div class="pt-act">
             <button class="btn sm" data-action="eat-batch" data-id="${esc(b.id)}">한 끼 먹기</button>
-            <button class="link-btn tiny" data-action="batch-discard" data-id="${esc(b.id)}">남은 건 버렸어요</button>
+            <button class="link-btn tiny" data-action="batch-leftover" data-id="${esc(b.id)}">남은 끼니 정리</button>
           </div>
         </li>`;
             })
             .join('')}</ul>`;
 }
 
-// 다 먹었거나 버린 음식: 최근 것만 접어서 보여 주고, 누르면 고치거나 다시 열 수 있어요
+// 다 먹었거나 남은 끼니를 정리한 음식: 최근 것만 접어서 보여 주고, 누르면 고치거나 다시 열 수 있어요
 export function pastBatches() {
   const past = S.batches()
     .filter((b) => b.closed)
@@ -123,7 +123,7 @@ export function pastBatches() {
     .map((b) => {
       const i = T.batchInfo(b);
       return `<li><button class="plain" data-action="edit-batch" data-id="${esc(b.id)}">
-        <b>${esc(b.menu)}</b><span class="meta">${T.shortDay(b.date)} · ${i.eaten}/${i.servings}끼 먹음${b.closed === 'discarded' ? ' · 남은 건 버림' : ''}${b.nutr ? ` · 한 끼 ${fmt(b.nutr.kcal / i.servings)}kcal` : ''}</span>
+        <b>${esc(b.menu)}</b><span class="meta">${T.shortDay(b.date)} · ${i.eaten}/${i.servings}끼 먹음${T.leftoverText(b) ? ` · ${T.leftoverText(b)}` : ''}${b.nutr ? ` · 한 끼 ${fmt(b.nutr.kcal / i.servings)}kcal` : ''}</span>
         <span class="num">한 끼 ${won(i.per)}</span></button></li>`;
     })
     .join('')}</ul></details>`;

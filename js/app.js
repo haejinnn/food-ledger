@@ -13,7 +13,7 @@ import { curOrdersTab, orderTabs, refreshSearch, renderOrders, renderSearch } fr
 import { batchFoldOpen, batchSort, keepOpen, openLot, pantryPrefs, setLotField } from './pantry.js';
 import { cardFile, paintCard, renderCard, renderReport } from './report.js';
 import { csv, openProfiles, refreshQuota, renderSettings, requestPersist, syncStatusText, updateBodyHints } from './settings.js';
-import { applyAutoDishes, closeSheet, guessMeal, ingCostText, mealDirty, openBatch, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
+import { applyAutoDishes, closeSheet, guessMeal, ingCostText, mealDirty, openBatch, openLeftover, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
 
 const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch };
 export const currentView = () => {
@@ -958,22 +958,15 @@ document.addEventListener('click', async (e) => {
       $('#b-serv', sheet).value = F.d.servings;
       return refreshBatch();
     }
-    case 'batch-discard': {
-      const b = S.getBatch(btn.dataset.id);
-      if (!b) return;
-      const info = T.batchInfo(b);
-      if (!confirm(`${b.menu} 남은 ${info.left}끼를 버린 것으로 끝낼까요? 재료비는 실제로 먹은 ${info.eaten}끼에 나눠 계산돼요.`)) return;
-      if (sheet.open) closeSheet();
-      S.upsert('batches', { ...b, closed: 'discarded', closedAt: T.today() });
-      settleBatch(b.id);
-      return toast('끝냈어요');
-    }
+    case 'batch-leftover':
+      return openLeftover(btn.dataset.id);
     case 'batch-reopen': {
       const b = S.getBatch(F.d.id);
       closeSheet();
       if (!b) return;
       const eaten = S.meals().filter((m) => m.batchId === b.id).length;
-      S.upsert('batches', { ...b, closed: false, closedAt: '', servings: Math.max(Number(b.servings) || 1, eaten + 1) });
+      const { leftover, ...rest } = b; // 정리해 둔 남은 끼니도 지워요
+      S.upsert('batches', { ...rest, closed: false, closedAt: '', servings: Math.max(Number(b.servings) || 1, eaten + 1) });
       settleBatch(b.id);
       return toast('다시 열었어요');
     }

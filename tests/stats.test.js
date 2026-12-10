@@ -106,6 +106,30 @@ test('대량 조리: 열려 있으면 계획한 끼니 수로, 끝나면 실제�
   assert.equal(info.left, 0);
 });
 
+test('만들어 둔 음식 남은 끼니 정리: 다른 사람·기록 없이 먹은 끼니는 먹은 것으로, 버린 끼니만 빼고 나눠요', () => {
+  freshUser();
+  const b = S.upsert('batches', { date: T.today(), menu: '카레', cost: 12000, servings: 6, closed: false });
+  meal({ batchId: b.id });
+  meal({ batchId: b.id });
+  // 남은 4끼를 모두 가족이 먹음 → 계획대로 6끼로 나눠요 (내 한 끼 값 그대로)
+  let x = { ...S.getBatch(b.id), closed: 'settled', leftover: { other: 4, me: 0, waste: 0 } };
+  assert.equal(T.batchInfo(x).per, 2000);
+  assert.equal(T.leftoverText(x), '4끼 다른 사람');
+  assert.equal(T.batchWasted(x), false);
+  // 가족 2끼, 기록 없이 1끼, 버림 1끼 → 먹은 5끼로 나눠요
+  x = { ...x, leftover: { other: 2, me: 1, waste: 1 } };
+  assert.equal(T.batchInfo(x).per, 2400);
+  assert.equal(T.leftoverText(x), '2끼 다른 사람 · 1끼 기록 없이 먹음 · 1끼 버림');
+  assert.equal(T.batchWasted(x), true);
+  // 예전 '버렸어요' 기록(정리 내용 없음)은 그대로 먹은 끼니로만 나눠요
+  x = { ...S.getBatch(b.id), closed: 'discarded' };
+  assert.equal(T.batchInfo(x).per, 6000);
+  assert.equal(T.leftoverText(x), '남은 건 버림');
+  assert.equal(T.batchWasted(x), true);
+  // 다 먹어서 끝난 건 정리 글자 없음
+  assert.equal(T.leftoverText({ ...S.getBatch(b.id), closed: 'eaten' }), '');
+});
+
 test('냉장고: 장본 양에서 그 뒤 집밥에 쓴 양을 빼요', () => {
   freshUser();
   purchase({ date: '2026-12-01', items: [{ name: '계란', size: '30구', price: 8900 }] });
