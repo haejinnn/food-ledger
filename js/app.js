@@ -2,6 +2,7 @@ import * as S from './store.js';
 import { MEALS, TYPES, CATS } from './store.js';
 import * as T from './stats.js';
 import * as Sync from './sync.js';
+import { ensureSamples, stripSamples } from './sample.js';
 import { drawWeekCard, ensureFonts } from './card.js';
 import * as N from './nutrition.js';
 import * as PL from './plan.js';
@@ -1129,7 +1130,7 @@ document.addEventListener('click', async (e) => {
       return render();
     }
     case 'export-json': {
-      const blob = new Blob([JSON.stringify(S.getData(), null, 1)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify(stripSamples(S.getData()), null, 1)], { type: 'application/json' }); // 로컬 예시 기록은 빼요
       return download(blob, `food-ledger-backup-${T.today()}.json`);
     }
     case 'export-csv-meals': {
@@ -1473,6 +1474,7 @@ function checkNewDay() {
   if (state.week === T.weekStart(lastToday)) state.week = T.weekStart(t);
   lastToday = t;
   if (state.date > t) state.date = t;
+  ensureSamples({ configured: Sync.isConfigured() }); // 로컬 예시 기록도 새 날짜 기준으로
   return true;
 }
 document.addEventListener('visibilitychange', () => {
@@ -1491,6 +1493,8 @@ function applyDesign() {
   document.documentElement.dataset.design = DS.design();
 }
 applyDesign();
+// 로컬(localhost)에서 볼 때는 예시 기록을 오늘 기준으로 채워 둬요 (동기화를 연결하지 않았을 때만)
+ensureSamples({ configured: Sync.isConfigured() });
 render();
 backfillMeals();
 if (S.storageStale())

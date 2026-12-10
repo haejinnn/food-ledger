@@ -3,6 +3,7 @@
 // - 기록: 처음 사용자는 data/ledger.json, 추가한 사용자는 data/u-<id>/ledger.json
 // - 사진: 같은 폴더 아래 photos/<id>.jpg
 // 토큰은 이 기기의 브라우저에만 저장되고, 기록 파일에는 들어가지 않습니다.
+import { stripSamples } from './sample.js';
 import { getData, merge, getSettings, setSettings, meals, getPhoto, putPhoto, activeId, allProfiles, mergeProfiles, profiles, mergeInto, notify } from './store.js';
 
 const API = 'https://api.github.com';
@@ -198,7 +199,7 @@ async function doSync() {
           throw new Error('저장소의 기록 파일을 읽을 수 없어요.');
         }
       }
-      const localText = JSON.stringify(getData(), null, 1);
+      const localText = JSON.stringify(stripSamples(getData()), null, 1); // 로컬 예시 기록은 올리지 않아요
       if (localText === remoteText) break;
       try {
         await putFile(c, DATA_PATH, textToB64(localText), file && file.sha, `기록 동기화 ${new Date().toISOString().slice(0, 16)}`);
