@@ -411,6 +411,7 @@ export function healthCard(d, dayWord, isToday) {
         t ? `<div class="meter"><i style="width:${Math.min(100, (n[k] / t[k]) * 100)}%;background:${col}"></i></div>` : ''
       }</div>`,
     ).join('')}</div>
+    ${dailyRow(d, x)}
     ${balLine}
     ${notes.length ? `<p class="hint">${notes.join(' · ')}</p>` : ''}
     ${gaps.length || ratioOk ? gapBox(gaps, ratioOk) : ''}
@@ -424,6 +425,37 @@ export function healthCard(d, dayWord, isToday) {
     ${pDays}
     <a class="more-link" href="#report">리포트에서 자세히 보기 ›</a>
   </section>`;
+}
+
+// 물 · 걸음: 한 잔씩 누르고, 걸음은 워치·건강 앱에서 본 숫자를 적어요 (아이폰 단축어로 자동으로 들어오기도 해요)
+export function dailyRow(d, x) {
+  const p = N.dailyPref();
+  const ml = x.water || 0;
+  const cups = ml / p.cup;
+  const cupsText = Number.isInteger(cups) ? cups : cups.toFixed(1);
+  const st = x.steps || { steps: 0, kcal: 0 };
+  const stepNote = st.kcal
+    ? st.counted
+      ? `기준 넘은 걸음 약 ${fmt(st.kcal)}kcal`
+      : `약 ${fmt(st.kcal)}kcal · 걷기 운동과 겹쳐 참고만`
+    : st.steps > p.stepBase && !Number(N.body().weight)
+      ? '몸무게를 적으면 걸음 열량도 계산해요'
+      : st.steps
+        ? `기준 ${fmt(p.stepBase)}보까지는 평소 활동량에 들어 있어요`
+        : '워치·건강 앱에서 본 걸음';
+  return `<div class="daily-row">
+    <div class="dw ${ml >= p.goal * p.cup ? 'full' : ''}">
+      <span class="dk">${svg(P.cup, 16)}물</span>
+      <span class="cups" aria-hidden="true">${Array.from({ length: p.goal }, (_, i) => `<i class="${i < Math.floor(cups) ? 'on' : i < cups ? 'half' : ''}"></i>`).join('')}</span>
+      <b class="num">${cupsText}<small>/${p.goal}잔 · ${+(ml / 1000).toFixed(2)}L</small></b>
+      <span class="dw-btns"><button type="button" class="icon-btn sm" data-action="water" data-n="-1" data-date="${d}" aria-label="물 한 잔 빼기" ${ml ? '' : 'disabled'}>−</button><button type="button" class="icon-btn sm plus" data-action="water" data-n="1" data-date="${d}" aria-label="물 한 잔(${p.cup}ml) 더하기">+</button></span>
+    </div>
+    <div class="ds">
+      <label class="dk" for="steps-in">${svg(P.pulse, 16)}걸음</label>
+      <input id="steps-in" class="input num" inputmode="numeric" data-steps data-date="${d}" value="${st.steps ? fmt(st.steps) : ''}" placeholder="0" aria-label="걸음 수">
+      <small class="muted">${stepNote}</small>
+    </div>
+  </div>`;
 }
 
 // 목표 비율보다 모자란 영양소를 채울 음식: 냉장고(재료·만들어 둔 음식) 2개 + 다른 음식 1개를 작은 칩으로

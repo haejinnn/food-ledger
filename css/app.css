@@ -1043,3 +1043,22 @@ details.fold > summary .fold-sum { flex: 1; min-width: 0; text-align: right; whi
 .lo-row.on:last-child { border-color: var(--line); box-shadow: none; background: var(--soft); }
 .lo-after b { color: var(--ink); }
 .mini-btns .btn:disabled { opacity: .5; }
+
+/* 홈 '오늘 영양' 카드: 물 · 걸음 */
+.daily-row { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line2); }
+.daily-row .dk { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-sm); font-weight: 700; white-space: nowrap; }
+.dw { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+.dw .cups { display: flex; gap: 3px; min-width: 0; overflow: hidden; }
+.dw .cups i { flex: 0 1 12px; height: 16px; min-width: 6px; border-radius: 2px 2px 4px 4px; border: 1.5px solid #8DB8E8; background: #fff; }
+.dw .cups i.on { background: #6FA8E6; border-color: #6FA8E6; }
+.dw .cups i.half { background: linear-gradient(to top, #6FA8E6 50%, #fff 50%); }
+.dw > b { font-size: var(--t-md); white-space: nowrap; }
+.dw > b small { font-size: var(--t-xs); color: var(--muted); font-weight: 500; }
+.dw.full > b { color: #2F75C7; }
+.dw-btns { display: inline-flex; gap: 4px; }
+.dw-btns .icon-btn.sm { width: 34px; height: 34px; font-size: var(--t-lg); }
+.dw-btns .icon-btn.plus { background: #EAF3FD; border-color: #B9D6F5; color: #2F75C7; }
+.dw-btns .icon-btn:disabled { opacity: .35; }
+.ds { display: grid; grid-template-columns: auto 96px minmax(0, 1fr); align-items: center; gap: 8px; }
+.ds .input { height: 34px; padding: 0 8px; text-align: right; font-size: var(--t-sm); }
+.ds small { font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

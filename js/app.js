@@ -553,6 +553,26 @@ document.addEventListener('click', async (e) => {
       if (!x) return;
       return removeWithUndo('foods', x.id, `'${x.name}' 영양 정보를 지웠어요`);
     }
+    case 'water': {
+      // 그날 줄의 ml를 한 잔씩 바꿔요 (0 아래로는 안 내려가요)
+      const date = btn.dataset.date || T.today();
+      const ml = Math.max(0, N.waterOn(date) + Number(btn.dataset.n) * N.dailyPref().cup);
+      S.upsert('water', { id: S.waterId(date), date, ml });
+      return;
+    }
+    case 'copy-inbox-url': {
+      try {
+        await navigator.clipboard.writeText(Sync.inboxUrl());
+        return toast('주소를 복사했어요. 단축어의 URL 칸에 붙여 넣어 주세요');
+      } catch {
+        $('#inbox-url')?.select();
+        return toast('주소를 길게 눌러 복사해 주세요');
+      }
+    }
+    case 'set-daily': {
+      S.setPref('daily', { ...(S.prefs().daily || {}), [btn.dataset.k]: Number(btn.dataset.val) });
+      return;
+    }
     case 'set-body': {
       S.setPref('body', { ...N.body(), [btn.dataset.k]: btn.dataset.val });
       return;
@@ -1232,6 +1252,19 @@ view.addEventListener('change', async (e) => {
   if (el.dataset.pantrySort !== undefined) {
     S.setSettings({ pantry: { ...pantryPrefs(), sort: el.value } });
     return render();
+  }
+  if (el.dataset.steps !== undefined) {
+    // 걸음 수: 적으면 그날 줄을 만들거나 고치고, 비우면 지워요
+    const date = el.dataset.date || T.today();
+    const n = num(el.value);
+    if (n) S.upsert('steps', { id: S.stepsId(date), date, steps: n, src: 'manual' });
+    else if (N.stepsOn(date)) S.remove('steps', S.stepsId(date));
+    return;
+  }
+  if (el.dataset.daily) {
+    const v = num(el.value);
+    S.setPref('daily', { ...(S.prefs().daily || {}), [el.dataset.daily]: v || N.DAILY_DEFAULT[el.dataset.daily] }, 'silent');
+    return toast('저장했어요');
   }
   if (el.dataset.body) {
     const k = el.dataset.body;

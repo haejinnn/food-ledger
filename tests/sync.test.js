@@ -23,7 +23,12 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.pathname === '/repos/me/data') return json({ private: true, permissions: { push: true }, full_name: 'me/data' });
   const f = repo.get(path);
   if (method === 'GET') {
-    if (!f) return json({ message: 'Not Found' }, 404);
+    if (!f) {
+      // 폴더면 안에 든 파일 목록
+      const kids = [...repo.keys()].filter((k) => k.startsWith(`${path}/`) && !k.slice(path.length + 1).includes('/'));
+      if (kids.length) return json(kids.map((k) => ({ type: 'file', name: k.slice(path.length + 1), path: k, sha: repo.get(k).sha })));
+      return json({ message: 'Not Found' }, 404);
+    }
     return json({ sha: f.sha, encoding: 'base64', content: b64(f.bytes) });
   }
   const body = JSON.parse(opt.body);
@@ -172,4 +177,31 @@ test('올리는 중에 고친 기록도 끝난 뒤 이어서 올려요', async (
   await Sync.sync();
   const menus = readText('data/ledger.json').meals.filter((x) => !x.deleted).map((x) => x.menu).sort();
   assert.deepEqual(menus, ['먼저', '올리는 중에 적은 것']);
+});
+
+test('아이폰 단축어가 올린 걸음 수를 가져와 기록에 넣고, 파일은 지워요', async () => {
+  repo.set('data/inbox/steps-2026-12-10-1500.json', { bytes: Buffer.from('6,120 걸음'), sha: `s${++shaN}` });
+  repo.set('data/inbox/steps-2026-12-10-2000.json', { bytes: Buffer.from(JSON.stringify({ date: '2026-12-10', steps: 9876 })), sha: `s${++shaN}` });
+  repo.set('data/inbox/memo.txt', { bytes: Buffer.from('모르는 파일'), sha: `s${++shaN}` });
+  await Sync.sync();
+  const st = S.steps().find((r) => r.date === '2026-12-10');
+  assert.equal(st.steps, 9876); // 같은 날은 더 큰(나중) 수
+  assert.equal(st.src, 'shortcut');
+  assert.ok(!repo.has('data/inbox/steps-2026-12-10-1500.json'));
+  assert.ok(!repo.has('data/inbox/steps-2026-12-10-2000.json'));
+  assert.ok(repo.has('data/inbox/memo.txt')); // 모르는 파일은 건드리지 않아요
+  assert.ok(readText('data/ledger.json').steps.some((r) => r.date === '2026-12-10' && r.steps === 9876)); // 함께 올라가요
+  // 직접 더 큰 수를 적어 둔 날은 그대로
+  S.upsert('steps', { id: S.stepsId('2026-12-11'), date: '2026-12-11', steps: 12000, src: 'manual' });
+  repo.set('data/inbox/steps-2026-12-11-1500.json', { bytes: Buffer.from('5000'), sha: `s${++shaN}` });
+  await Sync.sync();
+  assert.equal(S.steps().find((r) => r.date === '2026-12-11').steps, 12000);
+});
+
+test('단축어 파일 읽기: 숫자만, 단위 붙은 글, JSON', () => {
+  assert.deepEqual(Sync.parseStepFile('steps-2026-12-10-1500.json', '8423'), { date: '2026-12-10', steps: 8423 });
+  assert.deepEqual(Sync.parseStepFile('steps-2026-12-10.txt', '8,423.0 걸음'), { date: '2026-12-10', steps: 8423 });
+  assert.deepEqual(Sync.parseStepFile('steps-2026-12-10-2000.json', '{"date":"2026-12-09","steps":"7,001"}'), { date: '2026-12-09', steps: 7001 });
+  assert.equal(Sync.parseStepFile('photo.jpg', '1'), null);
+  assert.equal(Sync.parseStepFile('steps-2026-12-10.json', '없음'), null);
 });

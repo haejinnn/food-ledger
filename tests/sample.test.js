@@ -39,3 +39,16 @@ test('예시 기록은 동기화·백업에서 빠져요', () => {
   assert.equal(out.purchases.length, 0);
   assert.ok(S.getData().meals.length > 1); // 원래 기록은 그대로
 });
+
+test('예시 물·걸음: 하루 한 줄로 깔고, 진짜로 적은 날은 건드리지 않고, 동기화에서 빼요', () => {
+  freshUser();
+  S.setSettings({ sampleDay: '' });
+  const today = T.today();
+  S.upsert('steps', { id: S.stepsId(today), date: today, steps: 3333, src: 'manual' }); // 진짜 기록
+  SM.ensureSamples({ host: 'localhost' });
+  assert.equal(S.steps().find((r) => r.date === today).steps, 3333);
+  assert.ok(S.water().some((r) => r.date === today && r.sample));
+  const out = SM.stripSamples(S.getData());
+  assert.deepEqual(out.steps.map((r) => r.steps), [3333]);
+  assert.equal(out.water.length, 0);
+});

@@ -7,11 +7,12 @@ import * as S from './store.js';
 import * as T from './stats.js';
 import * as N from './nutrition.js';
 
-const KINDS = ['meals', 'purchases', 'batches', 'workouts', 'todos'];
+const KINDS = ['meals', 'purchases', 'batches', 'workouts', 'todos', 'water', 'steps'];
 
 export const isLocalDev = (host = globalThis.location ? location.hostname : '') =>
   host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
-export const isSample = (r) => !!r && typeof r.id === 'string' && r.id.startsWith('sample-');
+// 예시: id가 'sample-'로 시작하거나, 하루 한 줄 기록(물·걸음)처럼 id가 정해진 것은 sample 표시가 있는 것
+export const isSample = (r) => !!r && ((typeof r.id === 'string' && r.id.startsWith('sample-')) || r.sample === true);
 
 /** 동기화·백업에 넣을 기록: 예시 기록을 뺀 복사본 */
 export function stripSamples(data) {
@@ -90,7 +91,13 @@ export function buildSamples(today) {
     { id: 'sample-t-done', kind: 'ready', title: '양파 손질', date: day(1), when: 'pm', items: [], done: true, doneAt: at(1, '20:30') },
   ].map((t) => ({ createdAt: at(1, '09:00'), ...t }));
 
-  return { purchases, batches: [curry], meals, workouts, todos };
+  // 물(250ml 잔)과 걸음: 하루 한 줄, 오늘은 하루 중간쯤
+  const cupsByDay = [4, 7, 8, 6, 9, 5, 7];
+  const stepsByDay = [5320, 11240, 7810, 9630, 12870, 4410, 8020];
+  const water = cupsByDay.map((n, k) => ({ id: S.waterId(day(k)), date: day(k), ml: n * 250, sample: true }));
+  const steps = stepsByDay.map((n, k) => ({ id: S.stepsId(day(k)), date: day(k), steps: n, src: k % 2 ? 'shortcut' : 'manual', sample: true }));
+
+  return { purchases, batches: [curry], meals, workouts, todos, water, steps };
 }
 
 /** 하루에 한 번 예시 기록을 오늘 기준으로 다시 깔아요. 깐 기록 수(안 깔았으면 0) */
@@ -108,7 +115,9 @@ export function ensureSamples({ configured = false, host } = {}) {
   for (const k of KINDS) gone[k] = S.getData()[k].filter((r) => isSample(r) && !r.deleted && !keep.has(r.id)).map((r) => ({ id: r.id, deleted: true, updatedAt: now }));
   const prefs = S.getData().prefs;
   // 1) 장보기·만들어 둔 음식·운동·할 일 먼저, 2) 끼니(만들어 둔 음식의 영양을 쓰려고)
-  S.merge({ prefs, purchases: [...set.purchases.map(stamp), ...gone.purchases], batches: [...set.batches.map(stamp), ...gone.batches], workouts: [...set.workouts.map(stamp), ...gone.workouts], todos: [...set.todos.map(stamp), ...gone.todos], meals: gone.meals }, 'silent');
+  // 물·걸음은 그날 진짜 기록(예시 표시 없음)이 있으면 건드리지 않아요
+  const free = (kind) => set[kind].filter((r) => !S.getData()[kind].some((x) => x.id === r.id && !x.deleted && !isSample(x))).map(stamp);
+  S.merge({ prefs, purchases: [...set.purchases.map(stamp), ...gone.purchases], batches: [...set.batches.map(stamp), ...gone.batches], workouts: [...set.workouts.map(stamp), ...gone.workouts], todos: [...set.todos.map(stamp), ...gone.todos], water: [...free('water'), ...gone.water], steps: [...free('steps'), ...gone.steps], meals: gone.meals }, 'silent');
   const meals = set.meals.map((m) => {
     const r = N.mealNutr(m);
     return stamp(r.n ? { ...m, nutr: r.n, nutrSrc: r.src } : m);

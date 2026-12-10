@@ -186,6 +186,8 @@ function normalize(d) {
     foods: Array.isArray(out.foods) ? out.foods : [],
     todos: Array.isArray(out.todos) ? out.todos : [],
     requests: Array.isArray(out.requests) ? out.requests : [],
+    water: Array.isArray(out.water) ? out.water : [], // 하루 한 줄 { id: 'wa-날짜', date, ml }
+    steps: Array.isArray(out.steps) ? out.steps : [], // 하루 한 줄 { id: 'st-날짜', date, steps, src }
     prefs: {
       budget: 300000,
       handle: '',
@@ -326,6 +328,11 @@ export const todos = () => data.todos.filter((t) => !t.deleted);
 export const getTodo = (id) => todos().find((t) => t.id === id);
 // 앱에 바라는 점(추가·수정 요청)
 export const requests = () => data.requests.filter((r) => !r.deleted);
+// 물·걸음: 하루 한 줄. id가 날짜로 정해져 있어서 기기마다 따로 만들어도 같은 줄로 합쳐져요
+export const water = () => data.water.filter((r) => !r.deleted);
+export const steps = () => data.steps.filter((r) => !r.deleted);
+export const waterId = (date) => `wa-${date}`;
+export const stepsId = (date) => `st-${date}`;
 
 // 준비할 일 종류
 // 종류마다 색과 아이콘이 달라요 (목록에서 한눈에 구분되게)
@@ -361,7 +368,7 @@ export function remove(kind, id) {
 
 export function removeAll() {
   const now = Date.now();
-  for (const kind of ['meals', 'purchases', 'batches', 'workouts', 'todos', 'requests']) {
+  for (const kind of ['meals', 'purchases', 'batches', 'workouts', 'todos', 'requests', 'water', 'steps']) {
     data[kind] = data[kind].map((r) => (r.deleted ? r : { id: r.id, createdAt: r.createdAt, deleted: true, updatedAt: now }));
   }
   save();
@@ -445,7 +452,7 @@ function mergeCore(incoming, target = data) {
   const r = normalize(incoming);
   let changed = false;
   const dropped = []; // 다른 기기에서 지웠거나 바꾼 끼니 사진 → 이 기기에서도 정리
-  for (const kind of ['meals', 'purchases', 'templates', 'batches', 'workouts', 'foods', 'todos', 'requests']) {
+  for (const kind of ['meals', 'purchases', 'templates', 'batches', 'workouts', 'foods', 'todos', 'requests', 'water', 'steps']) {
     const map = new Map(data[kind].map((x) => [x.id, x]));
     for (const rec of r[kind]) {
       if (!rec || !rec.id) continue;

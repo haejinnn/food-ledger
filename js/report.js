@@ -85,6 +85,21 @@ export function nutritionReport(month) {
   ${costCard}`;
 }
 
+// 물 · 걸음: 기록한 날 평균, 목표 채운 날, 1만 보 넘은 날
+export function dailyReport(month) {
+  const end = `${month}-${String(T.daysInMonth(month)).padStart(2, '0')}`;
+  const x = N.rangeDaily(`${month}-01`, end < T.today() ? end : T.today());
+  if (!x.waterDays && !x.stepDays) return '';
+  const p = N.dailyPref();
+  return `<section class="card">
+    <h2 class="h-sm">물 · 걸음</h2>
+    ${x.waterDays ? `<div class="kv"><span>물 하루 평균</span><span><b class="num">${+(x.waterAvg / 1000).toFixed(2)}L</b> <small class="muted">${+(x.waterAvg / p.cup).toFixed(1)}잔 · ${x.waterDays}일</small></span></div>
+    <div class="kv"><span>목표(${p.goal}잔) 채운 날</span><span><b>${x.waterGoalDays}일</b> / ${x.waterDays}일</span></div>` : ''}
+    ${x.stepDays ? `<div class="kv"><span>걸음 하루 평균</span><span><b class="num">${fmt(x.stepAvg)}보</b> <small class="muted">${x.stepDays}일</small></span></div>
+    <div class="kv last"><span>1만 보 넘은 날</span><span><b>${x.step10k}일</b></span></div>` : ''}
+  </section>`;
+}
+
 export function workoutReport(month) {
   const x = N.monthWorkouts(month);
   if (!x.count) return '';
@@ -263,6 +278,8 @@ export function renderReport() {
   ${nutritionReport(month)}
 
   ${workoutReport(month)}
+
+  ${dailyReport(month)}
 
   ${
     ms.cheapest

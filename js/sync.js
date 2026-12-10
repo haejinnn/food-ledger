@@ -2,15 +2,17 @@
 // - 사용자 목록: data/profiles.json
 // - 기록: 처음 사용자는 data/ledger.json, 추가한 사용자는 data/u-<id>/ledger.json
 // - 사진: 같은 폴더 아래 photos/<id>.jpg
+// - 받은 편지함: 같은 폴더 아래 inbox/steps-<날짜>-<시각>.json (아이폰 단축어가 올린 걸음 수. 가져온 뒤 지워요)
 // 토큰은 이 기기의 브라우저에만 저장되고, 기록 파일에는 들어가지 않습니다.
 import { stripSamples } from './sample.js';
-import { getData, merge, getSettings, setSettings, meals, getPhoto, putPhoto, activeId, allProfiles, mergeProfiles, profiles, mergeInto, notify } from './store.js';
+import { getData, merge, getSettings, setSettings, meals, getPhoto, putPhoto, activeId, allProfiles, mergeProfiles, profiles, mergeInto, notify, upsert, steps as stepRecords, stepsId } from './store.js';
 
 const API = 'https://api.github.com';
 const PROFILES_PATH = 'data/profiles.json';
 const baseDir = (pid) => (pid === 'main' ? 'data' : `data/u-${pid}`);
 const dataPath = (pid) => `${baseDir(pid)}/ledger.json`;
 const photoPath = (pid, id) => `${baseDir(pid)}/photos/${id}.jpg`;
+const inboxDir = (pid) => `${baseDir(pid)}/inbox`;
 
 const statusListeners = new Set();
 let status = { state: 'idle', message: '' };
@@ -113,6 +115,53 @@ async function putFile(c, path, b64, sha, message) {
   return res.json();
 }
 
+// ---- 아이폰 단축어로 올린 걸음 수 ----
+// 단축어가 inbox/steps-2026-12-10-1500.json 같은 파일을 올려요. 내용은 { "date", "steps" } 또는 숫자만('8,423 걸음'도 돼요).
+const STEP_FILE = /^steps-(\d{4}-\d{2}-\d{2})(?:-\d{2,6})?\.(?:json|txt)$/;
+/** 단축어 파일 → { date, steps } (읽을 수 없으면 null) */
+export function parseStepFile(name, text) {
+  const m = String(name || '').match(STEP_FILE);
+  if (!m) return null;
+  let date = m[1];
+  let raw = text;
+  try {
+    const o = JSON.parse(text);
+    if (o && typeof o === 'object') {
+      raw = o.steps;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(o.date || ''))) date = o.date;
+    } else raw = o;
+  } catch {}
+  const t = String(raw ?? '').replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+  if (!t) return null;
+  return { date, steps: Math.round(Number(t[0])) };
+}
+/** 단축어 '주소' 칸에 넣을 앞부분: 여기에 '날짜-시각.json'을 붙여요 */
+export const inboxUrl = (c = config(), pid = activeId()) => `${contentUrl(c, inboxDir(pid))}/steps-`;
+
+/**
+ * 받은 편지함의 걸음 수를 기록에 넣고 파일은 지워요. 같은 날은 더 큰 수를 남겨요
+ * (하루 걸음은 늘기만 해서, 오후 3시·8시에 올라오면 8시 것이, 직접 더 큰 수를 적었으면 그게 남아요).
+ */
+async function pullInbox(c, pid) {
+  const list = await getFile(c, inboxDir(pid));
+  if (!Array.isArray(list)) return false;
+  let changed = false;
+  for (const f of list.filter((x) => x && x.type === 'file' && STEP_FILE.test(x.name)).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (activeId() !== pid) return changed;
+    const file = await getFile(c, f.path);
+    if (!file) continue;
+    const x = parseStepFile(f.name, new TextDecoder().decode(await fileBytes(c, f.path, file)));
+    if (!x) continue; // 읽을 수 없는 파일은 남겨 둬요 (단축어를 고친 뒤 확인할 수 있게)
+    const cur = stepRecords().find((r) => r.date === x.date);
+    if (!cur || Number(cur.steps) < x.steps) {
+      upsert('steps', { id: stepsId(x.date), date: x.date, steps: x.steps, src: 'shortcut' });
+      changed = true;
+    }
+    await deleteFile(c, f.path, file.sha || f.sha, '걸음 수 가져옴');
+  }
+  return changed;
+}
+
 // 연결 확인: 저장소 접근 가능 여부 + 쓰기 권한 + 비공개 여부
 export async function testConnection(c = config()) {
   const res = await fetch(repoUrl(c), { headers: headers(c), cache: 'no-store' });
@@ -187,6 +236,8 @@ async function doSync() {
   setStatus('syncing', '동기화 중…');
   try {
     await syncProfiles(c);
+    // 아이폰 단축어가 올린 걸음 수를 먼저 넣어 두면, 아래에서 함께 올라가요
+    await pullInbox(c, pid).catch(() => {});
     for (let attempt = 0; attempt < 3; attempt++) {
       const file = await getFile(c, DATA_PATH);
       if (activeId() !== pid) throw new Error('사용자가 바뀌어 동기화를 멈췄어요. 다시 시도해 주세요.');

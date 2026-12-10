@@ -10,6 +10,20 @@ import { openSheet } from './forms.js';
 import { currentView } from './app.js';
 
 // ---------- 설정 ----------
+// 물 · 걸음 설정: 한 잔 크기, 하루 목표 잔 수(몸무게 × 30ml 추천), 걸음 기준
+function dailySettings(b) {
+  const p = N.dailyPref();
+  const sug = N.waterSuggest(b, p.cup);
+  return `<fieldset><legend>물 한 잔</legend><div class="seg cols4">${N.CUP_SIZES.map(
+    (v) => `<button class="chip" data-action="set-daily" data-k="cup" data-val="${v}" aria-pressed="${p.cup === v}">${v}ml</button>`,
+  ).join('')}</div></fieldset>
+    <div class="grid2">
+      <div class="field"><label for="d-goal">하루 물 목표 (잔)</label><input id="d-goal" class="input num" inputmode="numeric" data-daily="goal" value="${p.goal}"></div>
+      <div class="field"><label for="d-base">걸음 기준 (보)</label><input id="d-base" class="input num" inputmode="numeric" data-daily="stepBase" value="${fmt(p.stepBase)}"></div>
+    </div>
+    <p class="hint">물 목표 ${p.goal}잔 = ${+((p.goal * p.cup) / 1000).toFixed(2)}L${sug ? ` · 몸무게로 추천 ${sug}잔` : ''}. 걸음은 기준을 넘은 만큼만 운동 소모에 더해요(기준까지는 평소 활동량에 들어 있어요). 걷기·러닝을 기록한 날은 걸음 열량을 참고로만 보여 줘요.</p>`;
+}
+
 export function syncStatusText() {
   const st = Sync.getStatus();
   if (!Sync.isConfigured()) return '연결 안 됨 · 이 기기에만 저장 중';
@@ -57,6 +71,7 @@ export function bodySection() {
     <div class="field"><label for="b-act">평소 활동량</label><select id="b-act" class="input" data-body="activity">${N.ACTIVITY.map(
       ([v, l]) => `<option value="${v}" ${Number(b.activity || 1.375) === v ? 'selected' : ''}>${l}</option>`,
     ).join('')}</select></div>
+    ${dailySettings(b)}
     <fieldset><legend>목표</legend><div class="seg cols3">${N.GOAL_MODES.map(
       ([v, l]) => `<button class="chip" data-action="set-target" data-k="mode" data-val="${v}" aria-pressed="${mode === v}">${l}</button>`,
     ).join('')}</div></fieldset>
@@ -167,7 +182,22 @@ export function settingsSection(k) {
       <button class="btn ghost" data-action="gh-sync" ${on ? '' : 'disabled'}>지금 동기화</button>
     </div>
     ${on ? `<button class="link-btn danger-text" data-action="gh-disconnect">이 기기에서 연결 해제</button>` : ''}
-  </section>`;
+  </section>
+  ${
+    on
+      ? `<section class="card form-card">
+    <h2 class="h-sm">걸음 수 자동으로 넣기 · 아이폰 단축어</h2>
+    <p class="hint">아이폰 단축어가 정해 둔 시각(예: 오후 3시·8시)에 건강 앱의 오늘 걸음 수를 기록 저장소에 올리면, 앱이 동기화할 때 가져와요. 만드는 법은 안내 문서를 보세요.</p>
+    <div class="field"><label for="inbox-url">단축어 '주소'에 넣을 앞부분 <small class="muted">(이 사용자 전용)</small></label>
+      <input id="inbox-url" class="input" readonly value="${esc(Sync.inboxUrl())}" spellcheck="false">
+    </div>
+    <div class="grid2">
+      <button class="btn ghost" data-action="copy-inbox-url">주소 복사</button>
+      <a class="btn ghost" href="https://github.com/haejinnn/food-ledger/blob/main/docs/steps-shortcut.md" target="_blank" rel="noopener">만드는 법 보기</a>
+    </div>
+  </section>`
+      : ''
+  }`;
   if (k === 'backup')
     return `
   <section class="card form-card">

@@ -2,7 +2,7 @@
 // 집밥은 재료와 쓴 양으로, 대량 조리는 한 끼 몫으로, 배달·외식은 고른 음식(1인분 기준)으로 추정합니다.
 import { INGREDIENTS, DISHES, DB_VERSION } from './foods.js';
 export { DB_VERSION };
-import { foods, getBatch, prefs, workouts } from './store.js';
+import { foods, getBatch, prefs, workouts, water, steps } from './store.js';
 import { parseSize, sum, mealsOn, mealsIn, addDays, daysInMonth, parse } from './stats.js';
 
 const norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
@@ -817,6 +817,54 @@ export function pace(w) {
 }
 
 // ---- 하루 · 한 주 · 한 달 ----
+// ---- 물 · 걸음 ----
+// 한 잔 크기·하루 목표 잔 수·걸음 기준(이만큼은 '평소 활동량'에 이미 들어 있다고 봐요)
+export const DAILY_DEFAULT = { cup: 250, goal: 8, stepBase: 5000 };
+export const dailyPref = () => ({ ...DAILY_DEFAULT, ...(prefs().daily || {}) });
+export const CUP_SIZES = [200, 250, 300, 500];
+/** 그날 마신 물 ml */
+export const waterOn = (date) => Number((water().find((r) => r.date === date) || {}).ml) || 0;
+/** 그날 걸음 수 */
+export const stepsOn = (date) => Number((steps().find((r) => r.date === date) || {}).steps) || 0;
+/** 몸무게로 추천하는 하루 물 (몸무게 × 30ml, 잔 수로 반올림) */
+export function waterSuggest(b = body(), cup = dailyPref().cup) {
+  const w = Number(b.weight);
+  return w ? Math.max(4, Math.round((w * 30) / cup)) : 0;
+}
+/**
+ * 걸음으로 더 쓴 열량: 기준 걸음을 넘은 만큼 × 몸무게 × 0.0005 (70kg이면 1만 보 = 약 350kcal 중 기준 넘은 몫)
+ * 평소 활동량에 이미 하루 움직임이 들어 있어서, 기준을 넘은 걸음만 더해요.
+ */
+export function stepKcal(n, weight = Number(body().weight), base = dailyPref().stepBase) {
+  if (!weight || !n) return 0;
+  return Math.round(Math.max(0, Number(n) - (Number(base) || 0)) * weight * 0.0005);
+}
+/**
+ * 하루 걸음 정리: 걸음 수, 더 쓴 열량, 운동 소모에 넣었는지.
+ * 걷기·러닝처럼 거리를 재는 운동을 기록한 날은 걸음과 겹치니 걸음 열량은 참고로만 보여 줘요.
+ */
+export function dayStepBurn(date, ws = workoutsOn(date)) {
+  const n = stepsOn(date);
+  const kcal = stepKcal(n);
+  const overlap = ws.some((w) => hasDistance(w.kind));
+  return { steps: n, kcal, counted: !!kcal && !overlap, overlap };
+}
+/** 기간 물·걸음 요약: 기록한 날 평균, 목표 채운 날, 1만 보 넘은 날 */
+export function rangeDaily(start, end) {
+  const p = dailyPref();
+  const goalMl = p.goal * p.cup;
+  const ws = water().filter((r) => r.date >= start && r.date <= end && Number(r.ml) > 0);
+  const ss = steps().filter((r) => r.date >= start && r.date <= end && Number(r.steps) > 0);
+  return {
+    waterDays: ws.length,
+    waterAvg: ws.length ? sum(ws, (r) => r.ml) / ws.length : 0,
+    waterGoalDays: ws.filter((r) => Number(r.ml) >= goalMl).length,
+    stepDays: ss.length,
+    stepAvg: ss.length ? sum(ss, (r) => r.steps) / ss.length : 0,
+    step10k: ss.filter((r) => Number(r.steps) >= 10000).length,
+  };
+}
+
 export function dayNutr(date) {
   const list = mealsOn(date);
   let n = ZERO();
@@ -827,7 +875,9 @@ export function dayNutr(date) {
       known++;
     }
   const ws = workoutsOn(date);
-  return { n: roundN(n), known, missing: list.length - known, count: list.length, burn: sum(ws, burned), workouts: ws };
+  const st = dayStepBurn(date, ws);
+  // 운동 소모 = 운동 기록 + 기준을 넘은 걸음 (걷기·러닝을 기록한 날은 걸음 열량을 빼요)
+  return { n: roundN(n), known, missing: list.length - known, count: list.length, burn: sum(ws, burned) + (st.counted ? st.kcal : 0), workouts: ws, steps: st, water: waterOn(date) };
 }
 
 function weeksOf(month) {

@@ -473,3 +473,27 @@ test('메뉴에 음식을 여러 개 적으면 모두 잡아요 (음식 + 재료
   assert.equal(patch.dishes.length, 2);
   assert.ok(patch.nutr.kcal > 150);
 });
+
+test('물·걸음: 한 잔 크기·목표, 기준을 넘은 걸음만 열량에, 걷기 운동과 겹치면 참고만', () => {
+  freshUser();
+  S.setPref('body', { weight: 70 });
+  assert.deepEqual(N.dailyPref(), { cup: 250, goal: 8, stepBase: 5000 });
+  assert.equal(N.waterSuggest({ weight: 70 }, 250), 8); // 70kg × 30ml = 2.1L ≈ 8잔
+  assert.equal(N.stepKcal(10000, 70, 5000), 175); // 5,000보 넘은 만큼 × 70kg × 0.0005
+  assert.equal(N.stepKcal(4000, 70, 5000), 0);
+  const d = '2026-12-10';
+  S.upsert('water', { id: S.waterId(d), date: d, ml: 1500 });
+  S.upsert('steps', { id: S.stepsId(d), date: d, steps: 10000 });
+  let x = N.dayNutr(d);
+  assert.equal(x.water, 1500);
+  assert.equal(x.burn, 175);
+  assert.equal(x.steps.counted, true);
+  S.upsert('workouts', { date: d, kind: '걷기', min: 40, km: 3, level: 2 });
+  x = N.dayNutr(d);
+  assert.equal(x.steps.counted, false); // 걷기 기록과 겹쳐요
+  assert.equal(x.burn, N.burned(S.workouts()[0]));
+  const r = N.rangeDaily('2026-12-01', '2026-12-31');
+  assert.equal(r.waterDays, 1);
+  assert.equal(r.waterGoalDays, 0); // 2L 목표에 못 미쳐요
+  assert.equal(r.step10k, 1);
+});
