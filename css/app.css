@@ -1039,3 +1039,7 @@ details.scan-fold > .scan-box { border: 0; border-top: 1px solid var(--line2); b
 /* 접는 상자 제목은 한 줄, 요약은 오른쪽에서 넘치면 말줄임 */
 details.fold > summary h3 { flex: none; white-space: nowrap; }
 details.fold > summary .fold-sum { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 남은 끼니 정리: '아직 남아 있어요'는 덜 강조, 정리 후 남는 끼니 */
+.lo-row.on:last-child { border-color: var(--line); box-shadow: none; background: var(--soft); }
+.lo-after b { color: var(--ink); }
+.mini-btns .btn:disabled { opacity: .5; }
