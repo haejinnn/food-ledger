@@ -14,7 +14,7 @@ import { curOrdersTab, orderTabs, refreshSearch, renderOrders, renderSearch } fr
 import { batchFoldOpen, batchSort, keepOpen, openLot, pantryPrefs, setLotField } from './pantry.js';
 import { cardFile, paintCard, renderCard, renderReport } from './report.js';
 import { csv, openProfiles, refreshQuota, renderSettings, requestPersist, syncStatusText, updateBodyHints } from './settings.js';
-import { allRequests, applyAutoDishes, closeSheet, growText, guessMeal, ingCostText, mealDirty, openBatch, openLeftover, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
+import { allRequests, applyAutoDishes, closeSheet, growText, ingLeftHint, guessMeal, ingCostText, mealDirty, openBatch, openLeftover, openMeal, openPurchase, openRequests, openStock, openWorkout, refreshBatch, refreshMeal, refreshPurchase, refreshRequest, refreshWorkout, renderDishResults, renderFoodNew, renderIngList, renderIngSuggest, renderItemList, renderNutr, renderPickList, reqLabel, requestList, rescueToast, saveBatch, saveMeal, savePurchase, saveRequest, saveStock, saveWorkout, settleBatch, sizeUnit, toggleIngPicker, useBatch } from './forms.js';
 
 const VIEWS = { home: renderHome, orders: renderOrders, report: renderReport, card: renderCard, settings: renderSettings, search: renderSearch };
 export const currentView = () => {
@@ -151,6 +151,14 @@ sheet.addEventListener('input', (e) => {
     if (sl && el.dataset.ing !== 'size') sl.hidden = !!T.parseSize(it.size) || !Number(it.used);
     const c = row.querySelector('[data-cost]');
     if (c) c.textContent = ingCostText(it);
+    const lf = row.querySelector('[data-left]');
+    if (lf) {
+      const h = ingLeftHint(it);
+      lf.textContent = h.text;
+      lf.hidden = !h.text;
+      lf.classList.toggle('warn', h.warn);
+      lf.classList.toggle('none', h.none);
+    }
     return refreshForm();
   }
   if (el.id === 'ing-search') return renderPickList();
@@ -636,7 +644,12 @@ document.addEventListener('click', async (e) => {
       if (!x) return;
       const i = F.d.ingredients.findIndex((g) => (g.name || '').trim() === x.name && (g.size || '') === x.size);
       if (i >= 0) F.d.ingredients.splice(i, 1);
-      else F.d.ingredients.push({ name: x.name, size: x.size, price: x.price, portion: 1, used: '' });
+      else {
+        // 전에 일부를 쓰고 남은 재료는 쓴 양을 남은 만큼으로 채워요 (비워 두면 산 양 전부로 계산돼서 재료비·영양이 부풀어요)
+        const used = x.partial ? Math.round(x.left * 10) / 10 : '';
+        F.d.ingredients.push({ name: x.name, size: x.size, price: x.price, portion: 1, used });
+        if (used) toast(`${x.name} 남은 ${T.amountText(x.left, x.kind, x.unit)}만큼으로 넣었어요. 쓴 양을 확인해 주세요`);
+      }
       renderIngList();
       renderPickList();
       return refreshForm();

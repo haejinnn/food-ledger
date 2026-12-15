@@ -380,6 +380,32 @@ export function purchasedItems() {
   return [...seen.values()];
 }
 
+/**
+ * 재료 고르기 목록: 냉장고에 남은 재료를 먼저(오래된 순, 남은 양과 함께), 그다음 산 적 있는 다른 품목.
+ * 같은 이름·용량을 여러 번 샀으면 남은 양을 합쳐요. exceptId: 지금 고치는 기록 (그 기록이 쓴 양은 남은 양에서 빼지 않아요)
+ * @returns {{ name, size, price, date, store, left?, amount?, kind?, unit?, age?, partial? }[]} partial: 일부를 쓰고 남았을 때
+ */
+export function pickableItems({ exceptId = null } = {}) {
+  const stock = new Map();
+  for (const l of pantryAll({ exceptId })) {
+    if (!(l.left > l.amount * 0.001)) continue;
+    const key = `${l.name}|${l.size}`;
+    const cur = stock.get(key) || { left: 0, amount: 0, age: 0, kind: l.kind, unit: l.unit };
+    cur.left += l.left;
+    cur.amount += l.amount;
+    cur.age = Math.max(cur.age, l.age);
+    stock.set(key, cur);
+  }
+  const have = [];
+  const rest = [];
+  for (const x of purchasedItems()) {
+    const s = stock.get(`${x.name}|${x.size}`);
+    if (!s) rest.push(x);
+    else have.push({ ...x, ...s, partial: s.kind !== 'pt' && s.left < s.amount * 0.999 });
+  }
+  return [...have.sort((a, b) => b.age - a.age || a.name.localeCompare(b.name, 'ko')), ...rest];
+}
+
 // 단가 숫자: g·ml는 100당, 개수는 1개당
 function unitValue(price, size) {
   const s = parseSize(size);
@@ -425,8 +451,8 @@ export function priceBook() {
 /** 냉장고: 장본 품목에서 끼니에 쓴 양을 빼고 남은 재료 (먼저 산 것부터 씁니다) */
 export const pantry = () => pantryAll().filter((l) => l.left > l.amount * 0.001);
 
-/** 다 쓴 것까지 모든 재료: 쓴 양(used)과 어디에 썼는지(uses)도 함께 */
-export function pantryAll() {
+/** 다 쓴 것까지 모든 재료: 쓴 양(used)과 어디에 썼는지(uses)도 함께. exceptId: 이 기록이 쓴 양은 빼지 않아요(그 기록을 고칠 때) */
+export function pantryAll({ exceptId = null } = {}) {
   const lots = [];
   const list = purchases()
     .filter((p) => p.category === 'grocery')
@@ -442,7 +468,8 @@ export function pantryAll() {
   // 집밥 재료와 대량 조리 재료를 날짜순으로 빼요 (대량 조리로 먹은 끼니는 재료가 없어서 두 번 빠지지 않아요)
   const bset = new Set(batches().map((b) => b.id));
   const ms = [...meals().filter((m) => m.type === 'home'), ...batches()].sort((a, b) => (a.date < b.date ? -1 : 1));
-  for (const m of ms)
+  for (const m of ms) {
+    if (exceptId && m.id === exceptId) continue;
     for (const g of m.ingredients || []) {
       const name = (g.name || '').trim();
       if (!name) continue;
@@ -462,6 +489,7 @@ export function pantryAll() {
         need -= take;
       }
     }
+  }
   for (const l of lots) if (l.done) l.left = 0;
   const t = today();
   return lots

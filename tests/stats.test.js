@@ -407,3 +407,25 @@ test('같은 메뉴 반복과 요즘 안 먹은 메뉴', () => {
   assert.deepEqual(miss.map((m) => [m.menu, m.count]), [['연어 덮밥', 3], ['김밥', 2]]);
   assert.deepEqual(T.missedFavorites(all, '2026-12-09', { except: ['연어덮밥'] }).map((m) => m.menu), ['김밥']);
 });
+
+test('재료 고르기: 냉장고에 남은 재료를 남은 양과 함께 먼저, 고치는 기록이 쓴 양은 남은 양에서 빼지 않아요', () => {
+  freshUser();
+  purchase({ date: '2026-12-01', items: [{ name: '닭가슴살', size: '1kg', price: 12000 }, { name: '양파', size: '1.5kg', price: 4500 }, { name: '두부', size: '300g', price: 1500 }] });
+  const curry = meal({ date: '2026-12-02', type: 'home', ingredients: [{ name: '닭가슴살', size: '1kg', price: 12000, used: 400 }, { name: '두부', size: '300g', price: 1500, used: 300 }] });
+  const by = (list, name) => list.find((x) => x.name === name);
+  let list = T.pickableItems();
+  // 닭가슴살 600g 남음(일부 사용), 양파는 안 썼으니 그대로, 두부는 다 써서 냉장고에서 빠지고 아래쪽으로
+  assert.equal(by(list, '닭가슴살').left, 600);
+  assert.equal(by(list, '닭가슴살').partial, true);
+  assert.equal(by(list, '양파').partial, false);
+  assert.equal(by(list, '두부').left, undefined);
+  assert.ok(list.findIndex((x) => x.name === '두부') > list.findIndex((x) => x.name === '양파'));
+  // 그 끼니를 고치는 중이면 그 끼니가 쓴 400g은 아직 남아 있는 것으로 봐요
+  list = T.pickableItems({ exceptId: curry.id });
+  assert.equal(by(list, '닭가슴살').left, 1000);
+  assert.equal(by(list, '닭가슴살').partial, false);
+  assert.equal(by(list, '두부').left, 300);
+  // 같은 이름·용량을 또 사면 남은 양을 합쳐요
+  purchase({ date: '2026-12-05', items: [{ name: '닭가슴살', size: '1kg', price: 11000 }] });
+  assert.equal(by(T.pickableItems(), '닭가슴살').left, 1600);
+});

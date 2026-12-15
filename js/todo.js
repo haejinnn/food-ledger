@@ -44,7 +44,7 @@ export function todoItem(t, drag = false) {
     ? `<ul class="shop-checks prep-ings" aria-label="${esc(t.title)} 재료">${ps.list
         .map((x) => {
           const inList = !x.have && listed.has(x.name);
-          return `<li class="ing-st ${x.have ? 'have' : 'need'}" title="${esc(inList ? '장보기 목록에 있어요' : lotTip(x))}"><span class="dot" aria-hidden="true"></span>${esc(x.name)}${inList ? `<span class="in-list" aria-label="장보기 목록에 있음">${svg(P.cart, 12, 2)}</span>` : ''}<span class="visually-hidden">${x.have ? ' 있음' : ' 사야 함'}</span></li>`;
+          return `<li class="ing-st ${x.have ? 'have' : 'need'}" title="${esc(inList ? '장보기 목록에 있어요' : lotTip(x))}"><span class="dot" aria-hidden="true"></span>${esc(x.name)}${x.have ? `<small class="left">${esc(PL.leftSumText(x.lots))}</small>` : ''}${inList ? `<span class="in-list" aria-label="장보기 목록에 있음">${svg(P.cart, 12, 2)}</span>` : ''}<span class="visually-hidden">${x.have ? ' 있음' : ' 사야 함'}</span></li>`;
         })
         .join('')}${toBuy ? `<li><button type="button" class="prep-shop-btn plain" data-action="prep-shop" data-id="${esc(t.id)}">${svg(P.plus, 12, 2.4)}없는 재료 ${toBuy}개 장보기에 넣기</button></li>` : ''}</ul>`
     : pg.total && !t.done && isShop
@@ -310,16 +310,21 @@ export function renderShopEdit() {
   const rNames = recipe ? recipe.names.filter((n) => !have.has(n)) : [];
   F.recipe = rNames.length ? rNames : null;
   const sugg = (prep ? PL.pantryNames(lots) : PL.lowItems(lots)).filter((n) => !have.has(n) && !rNames.includes(n) && !(others && others.has(n)));
-  const chip = (n, from = '') =>
-    `<button type="button" class="pill sm" data-action="td-item-low" data-val="${esc(n)}"${from ? ` data-from="${esc(from)}"` : ''}>+ ${esc(n)}</button>`;
+  // 냉장고에 남은 양을 칩에 붙여요: 있으면 '남은 260g', 지난번 재료인데 없으면 '없어요'(사야 해요)
+  const leftNote = (n, none = '') => {
+    const t = PL.leftText(n, lots);
+    return t ? `남은 ${t}` : none;
+  };
+  const chip = (n, from = '', note = '') =>
+    `<button type="button" class="pill sm" data-action="td-item-low" data-val="${esc(n)}"${from ? ` data-from="${esc(from)}"` : ''}>+ ${esc(n)}${note ? ` <small>${esc(note)}</small>` : ''}</button>`;
   // 장보기: 밀프랩에 적었는데 냉장고에 없고 아직 어느 장보기에도 없는 재료를 먼저 보여 줘요
   const needs = prep ? [] : PL.prepNeeds(S.todos(), lots).filter((x) => !have.has(x.name));
   $('#td-low', sheet).innerHTML =
     (rNames.length
-      ? `<span class="muted small">지난번 ${esc(recipe.menu)}${recipe.date ? `(${T.shortDay(recipe.date)})` : ''} 재료</span><button type="button" class="pill sm recipe-all" data-action="td-recipe-all">모두 넣기 ${rNames.length}</button>${rNames.map((n) => chip(n)).join('')}`
+      ? `<span class="muted small">지난번 ${esc(recipe.menu)}${recipe.date ? `(${T.shortDay(recipe.date)})` : ''} 재료</span><button type="button" class="pill sm recipe-all" data-action="td-recipe-all">모두 넣기 ${rNames.length}</button>${rNames.map((n) => chip(n, '', lots.length ? leftNote(n, '없어요') : '')).join('')}`
       : '') +
     (needs.length ? `<span class="muted small">밀프랩에 필요한 재료</span>${needs.map((x) => chip(x.name, x.from)).join('')}` : '') +
-    (sugg.length ? `<span class="muted small">${prep ? '냉장고에 있는 재료' : '거의 다 쓴 재료'}</span>${sugg.map((n) => chip(n)).join('')}` : '');
+    (sugg.length ? `<span class="muted small">${prep ? '냉장고에 있는 재료' : '거의 다 쓴 재료'}</span>${sugg.map((n) => chip(n, '', leftNote(n))).join('')}` : '');
   // 밀프랩: 없는 재료(아직 장보기에 없는 것)가 있으면 저장할 때 장보기에도 넣을지 물어봐요
   const box = $('#td-toshop-f', sheet);
   if (box) {

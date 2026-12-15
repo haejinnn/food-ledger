@@ -1,6 +1,6 @@
 // 준비할 일(밀프랩·손질·장보기)을 날짜별로 묶고, 미리 해 두면 좋은 일을 추천합니다.
 import { todos, TODO_KINDS, batches, meals } from './store.js';
-import { addDays, parse, pantry, openBatches, shortDay, DOW as DOW_NAMES } from './stats.js';
+import { addDays, parse, pantry, openBatches, shortDay, parseSize, amountText, sum, DOW as DOW_NAMES } from './stats.js';
 
 // 하루 안에서는 아침 → 언제든 → 저녁 순서
 export const WHEN = [['', '언제든'], ['am', '아침'], ['pm', '저녁']];
@@ -301,6 +301,38 @@ export function sameFood(a, b) {
 export function findLots(name, lots = pantry()) {
   if (!norm(name)) return [];
   return lots.filter((l) => sameFood(name, l.name));
+}
+
+/** 냉장고에서 찾은 재료(lots)의 남은 양 글자: '260g', 단위가 다르면 '260g + 2개' */
+export function leftSumText(hit) {
+  const by = new Map();
+  for (const l of hit || []) {
+    const k = `${l.kind}|${l.unit}`;
+    const cur = by.get(k) || { kind: l.kind, unit: l.unit, left: 0 };
+    cur.left += l.left;
+    by.set(k, cur);
+  }
+  return [...by.values()].map((x) => amountText(x.left, x.kind, x.unit)).join(' + ');
+}
+/** 이름으로 찾은 냉장고 남은 양 글자 (없으면 '') */
+export const leftText = (name, lots = pantry()) => leftSumText(findLots(name, lots));
+
+/**
+ * 재료 한 줄({name, size, used})에 보여 줄 냉장고 남은 양 안내
+ * - 냉장고에 있으면 '냉장고 남은 260g', 쓴 양이 남은 양보다 많으면 '냉장고에는 260g만 남았어요'(warn)
+ * - 냉장고에 재료가 하나라도 있는데 이 재료는 없으면 '냉장고에 없어요'(none). 냉장고가 비어 있으면 안내하지 않아요
+ * @returns {{ text: string, warn: boolean, none: boolean }}
+ */
+export function ingLeft(it, lots) {
+  const name = String((it && it.name) || '').trim();
+  if (!name || !lots || !lots.length) return { text: '', warn: false, none: false };
+  const hit = findLots(name, lots);
+  if (!hit.length) return { text: '냉장고에 없어요', warn: false, none: true };
+  const s = parseSize(it.size);
+  const same = hit.filter((l) => l.kind === (s ? s.kind : 'g'));
+  const used = Number(it.used) || 0;
+  if (used && same.length && used > sum(same, (l) => l.left) + 0.5) return { text: `냉장고에는 ${leftSumText(same)}만 남았어요`, warn: true, none: false };
+  return { text: `냉장고 남은 ${leftSumText(hit)}`, warn: false, none: false };
 }
 
 /**

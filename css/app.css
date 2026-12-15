@@ -1062,3 +1062,16 @@ details.fold > summary .fold-sum { flex: 1; min-width: 0; text-align: right; whi
 .ds { display: grid; grid-template-columns: auto 96px minmax(0, 1fr); align-items: center; gap: 8px; }
 .ds .input { height: 34px; padding: 0 8px; text-align: right; font-size: var(--t-sm); }
 .ds small { font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 재료 고르기: 냉장고에 남은 재료 먼저 */
+.pick-h { list-style: none; padding: 8px 6px 2px; font-size: var(--t-xs); font-weight: 700; color: var(--muted); }
+.pick .left { color: var(--accent); font-weight: 700; margin-right: 4px; }
+
+/* 냉장고 남은 양: 재료 줄 아래 안내, 추천 칩 · 할 일 재료 칩의 작은 글자 */
+.ing-left { grid-column: 1 / -1; font-size: var(--t-xs); color: var(--accent); padding: 0 2px 4px; }
+.ing-left[hidden] { display: none; }
+.ing-left.none { color: var(--muted); }
+.ing-left.warn { color: var(--warn); font-weight: 700; }
+.td-ideas .pill small { color: var(--muted); font-weight: 400; }
+.ing-suggest .pill small.none { color: var(--warn); }
+.prep-ings .left { margin-left: 4px; font-size: var(--t-xs); color: var(--muted); }

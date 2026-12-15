@@ -282,6 +282,11 @@ export const sizeUnit = (s) => (s ? (s.kind === 'ea' ? s.unit : s.kind) : '');
 // 산 용량을 모르는데 쓴 양(g)만 적었으면 재료비를 나눌 수 없어 비워 둬요 (산 용량을 적으면 계산돼요)
 export const ingCostText = (it) => (Number(it.price) ? won(T.ingCost(it)) : '');
 
+// 이 기록을 만들기 전의 냉장고 재료 (고치는 기록이 이미 쓴 양은 남은 양에서 빼지 않아요). 폼마다 한 번만 계산해요
+const fridgeLots = () => F.fridge || (F.fridge = T.pantryAll({ exceptId: F.d && F.d.id }).filter((l) => l.left > l.amount * 0.001));
+/** 재료 줄 아래에 보일 냉장고 남은 양 안내 */
+export const ingLeftHint = (it) => PL.ingLeft(it, fridgeLots());
+
 export function ingRow(it, i) {
   const s = T.parseSize(it.size);
   // 쓴 양은 언제나 숫자로 적어요: 용량을 알면 그 단위(g·ml·개), 모르면 g.
@@ -289,6 +294,7 @@ export function ingRow(it, i) {
   const unit = s ? sizeUnit(s) : 'g';
   const old = !Number(it.used) && Number(it.portion) && Math.abs(Number(it.portion) - 1) > 1e-6 ? (PORTIONS.find(([v]) => Math.abs(v - Number(it.portion)) < 1e-6) || [])[1] : '';
   const use = `<span class="cell use-cell"><input class="input num" data-ing="used" inputmode="decimal" value="${it.used ? esc(String(it.used)) : ''}" placeholder="${esc(old || '전부')}" aria-label="쓴 양 (${unit})"><i>${esc(unit)}</i><small data-cost>${ingCostText(it)}</small></span>`;
+  const lh = ingLeftHint(it);
   const sizeLine = `<div class="ing-size" ${s || !Number(it.used) ? 'hidden' : ''}><label>산 용량 <input class="input" data-ing="size" value="${esc(it.size || '')}" placeholder="예) 500g" maxlength="20" aria-label="산 용량"></label><span>지금은 산 가격 전체로 계산돼요. 적으면 쓴 만큼만 계산해요</span></div>`;
   return `<div class="ing" data-i="${i}">
     <input class="input" data-ing="name" list="dl-groc" value="${esc(it.name)}" placeholder="재료" aria-label="재료 이름" maxlength="40">
@@ -296,6 +302,7 @@ export function ingRow(it, i) {
     ${use}
     <button type="button" class="icon-btn plain sm" data-action="del-ing" aria-label="재료 삭제">${svg(P.close, 14)}</button>
     ${sizeLine}
+    <div class="ing-left ${lh.warn ? 'warn' : lh.none ? 'none' : ''}" data-left ${lh.text ? '' : 'hidden'}>${esc(lh.text)}</div>
   </div>`;
 }
 
@@ -306,15 +313,26 @@ export function renderPickList() {
   const q = ($('#ing-search', sheet).value || '').replace(/\s+/g, '');
   const added = new Set(F.d.ingredients.map((x) => `${(x.name || '').trim()}|${x.size || ''}`));
   const list = F.pickItems.map((x, k) => ({ ...x, k })).filter((x) => !q || x.name.replace(/\s+/g, '').includes(q));
+  const shown = list.slice(0, 40);
+  const hasFridge = shown.some((x) => x.left != null);
   box.innerHTML = list.length
-    ? list
-        .slice(0, 40)
-        .map((x) => {
+    ? shown
+        .map((x, i) => {
           const on = added.has(`${x.name}|${x.size}`);
           const unit = T.unitPrice(x.price, x.size);
-          return `<li><button type="button" class="pick ${on ? 'on' : ''}" data-action="pick-ing" data-k="${x.k}" aria-pressed="${on}">
+          // 일부를 쓰고 남았으면 '남은 1.2kg / 1.5kg'(남은 양 / 산 양). 하나도 안 썼으면 위 소제목('냉장고에 남은 재료')이 알려 줘서 산 용량·단가만
+          const small = x.partial
+            ? `<b class="left">남은 ${esc(T.amountText(x.left, x.kind, x.unit))}</b> / ${esc(T.amountText(x.amount, x.kind, x.unit))}`
+            : esc([x.size, unit].filter(Boolean).join(' · '));
+          const head =
+            hasFridge && i === 0
+              ? `<li class="pick-h" aria-hidden="true">냉장고에 남은 재료</li>`
+              : hasFridge && x.left == null && shown[i - 1] && shown[i - 1].left != null
+                ? `<li class="pick-h" aria-hidden="true">산 적 있는 다른 품목</li>`
+                : '';
+          return `${head}<li><button type="button" class="pick ${on ? 'on' : ''}" data-action="pick-ing" data-k="${x.k}" aria-pressed="${on}">
             <span class="nm">${esc(x.name)}</span>
-            <small>${esc([x.size, unit].filter(Boolean).join(' · '))}</small>
+            <small>${small}</small>
             <span class="num">${on ? '추가됨' : fmt(x.price)}</span></button></li>`;
         })
         .join('')
@@ -326,7 +344,7 @@ export function toggleIngPicker(open) {
   pk.hidden = !open;
   $('#add-ing', sheet).hidden = open;
   if (open) {
-    F.pickItems = T.purchasedItems();
+    F.pickItems = T.pickableItems({ exceptId: F.d.id });
     $('#ing-search', sheet).value = '';
     renderPickList();
   }
@@ -359,7 +377,13 @@ export function renderIngSuggest() {
   box.innerHTML = `<div class="ing-sug-h"><span>${svg(P.list, 14, 2)}지난번 <b>${esc(r.menu)}</b> 재료 <small class="muted">${r.date ? T.shortDay(r.date) : ''}</small></span>
     <button type="button" class="icon-btn plain sm" data-action="ing-sug-off" aria-label="재료 추천 닫기">${svg(P.close, 12, 2)}</button></div>
     <div class="chips">${rest.length > 1 ? `<button type="button" class="pill sm recipe-all" data-action="ing-sug-all">모두 넣기 ${rest.length}</button>` : ''}${rest
-      .map((x, k) => `<button type="button" class="pill sm" data-action="ing-sug" data-k="${k}">+ ${esc(x.name)}${Number(x.used) ? ` <small>${esc(String(x.used))}${esc(sizeUnit(T.parseSize(x.size)) || 'g')}</small>` : ''}</button>`)
+      .map((x, k) => {
+        // 지난번에 쓴 양 · 냉장고에 남은 양 ('120g · 남은 260g'), 냉장고에 없으면 '냉장고에 없어요'
+        const lots = fridgeLots();
+        const left = lots.length ? PL.leftText(x.name, lots) : '';
+        const note = [Number(x.used) ? `${x.used}${sizeUnit(T.parseSize(x.size)) || 'g'}` : '', lots.length ? (left ? `남은 ${left}` : '냉장고에 없어요') : ''].filter(Boolean).join(' · ');
+        return `<button type="button" class="pill sm" data-action="ing-sug" data-k="${k}">+ ${esc(x.name)}${note ? ` <small class="${lots.length && !left ? 'none' : ''}">${esc(note)}</small>` : ''}</button>`;
+      })
       .join('')}</div>`;
 }
 
