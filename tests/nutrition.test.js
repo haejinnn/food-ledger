@@ -497,3 +497,12 @@ test('물·걸음: 한 잔 크기·목표, 기준을 넘은 걸음만 열량에,
   assert.equal(r.waterGoalDays, 0); // 2L 목표에 못 미쳐요
   assert.equal(r.step10k, 1);
 });
+
+test('모자란 영양소 채우기: 냉장고 재료 추천에 남은 양을 함께 줘요', () => {
+  freshUser();
+  const lots = [{ name: '닭가슴살', kind: 'g', unit: '', left: 600, amount: 1000, age: 3 }];
+  const out = N.gapFoods({ k: 'p', label: '단백질', need: 40, have: 0.1, want: 0.3 }, { lots, batches: [] });
+  const f = out.find((x) => x.src === 'fridge');
+  assert.ok(f, '냉장고 닭가슴살이 추천돼야 해요');
+  assert.equal(f.left, '600g');
+});

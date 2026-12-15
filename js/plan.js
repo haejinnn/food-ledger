@@ -319,11 +319,13 @@ export const leftText = (name, lots = pantry()) => leftSumText(findLots(name, lo
 
 /**
  * 재료 한 줄({name, size, used})에 보여 줄 냉장고 남은 양 안내
- * - 냉장고에 있으면 '냉장고 남은 260g', 쓴 양이 남은 양보다 많으면 '냉장고에는 260g만 남았어요'(warn)
- * - 냉장고에 재료가 하나라도 있는데 이 재료는 없으면 '냉장고에 없어요'(none). 냉장고가 비어 있으면 안내하지 않아요
+ * - lots는 이 기록이 쓴 양을 빼고 센 냉장고 재료라서, 보이는 양은 '이 기록을 쓰기 전' 양이에요.
+ *   쓴 양이 있으면 '쓰고 나면' 남는 양도 같이 보여 줘요 ('냉장고 남은 760g → 쓰고 나면 260g').
+ *   saved: 이미 저장한 기록을 고치는 중이면 '이 기록 전 냉장고 760g → 쓰고 나면 260g'
+ * - 쓴 양이 남은 양보다 많으면 경고(warn). 냉장고에 재료가 하나라도 있는데 이 재료는 없으면 '냉장고에 없어요'(none). 냉장고가 비어 있으면 안내하지 않아요
  * @returns {{ text: string, warn: boolean, none: boolean }}
  */
-export function ingLeft(it, lots) {
+export function ingLeft(it, lots, { saved = false } = {}) {
   const name = String((it && it.name) || '').trim();
   if (!name || !lots || !lots.length) return { text: '', warn: false, none: false };
   const hit = findLots(name, lots);
@@ -331,8 +333,14 @@ export function ingLeft(it, lots) {
   const s = parseSize(it.size);
   const same = hit.filter((l) => l.kind === (s ? s.kind : 'g'));
   const used = Number(it.used) || 0;
-  if (used && same.length && used > sum(same, (l) => l.left) + 0.5) return { text: `냉장고에는 ${leftSumText(same)}만 남았어요`, warn: true, none: false };
-  return { text: `냉장고 남은 ${leftSumText(hit)}`, warn: false, none: false };
+  const avail = sum(same, (l) => l.left);
+  if (used && same.length && used > avail + 0.5) return { text: saved ? `이 기록 전 냉장고에는 ${leftSumText(same)}만 있었어요` : `냉장고에는 ${leftSumText(same)}만 남았어요`, warn: true, none: false };
+  const base = `${saved ? '이 기록 전 냉장고' : '냉장고 남은'} ${leftSumText(hit)}`;
+  if (used && same.length) {
+    const rest = avail - used;
+    return { text: `${base} → ${rest <= 0.5 ? '다 써요' : `쓰고 나면 ${amountText(rest, same[0].kind, same[0].unit)}`}`, warn: false, none: false };
+  }
+  return { text: base, warn: false, none: false };
 }
 
 /**

@@ -285,7 +285,7 @@ export const ingCostText = (it) => (Number(it.price) ? won(T.ingCost(it)) : '');
 // 이 기록을 만들기 전의 냉장고 재료 (고치는 기록이 이미 쓴 양은 남은 양에서 빼지 않아요). 폼마다 한 번만 계산해요
 const fridgeLots = () => F.fridge || (F.fridge = T.pantryAll({ exceptId: F.d && F.d.id }).filter((l) => l.left > l.amount * 0.001));
 /** 재료 줄 아래에 보일 냉장고 남은 양 안내 */
-export const ingLeftHint = (it) => PL.ingLeft(it, fridgeLots());
+export const ingLeftHint = (it) => PL.ingLeft(it, fridgeLots(), { saved: !F.isNew });
 
 export function ingRow(it, i) {
   const s = T.parseSize(it.size);
@@ -1155,7 +1155,25 @@ export function openPurchase(id, preset = {}, fromTodo = null) {
   refreshPurchase();
 }
 
+/**
+ * 구매 품목 한 줄의 쓴 양·남은 양 ('쓴 400g · 남은 600g'). 저장해 둔 구매 기록의 품목 그대로일 때만 보여요
+ * (이름이나 용량을 고치면 다른 품목이 되니까요). 냉장고에 들어가지 않는 구매(배달·외식 등)는 없어요
+ */
+function itemUse(it, i, lots, saved) {
+  const s = saved && saved.items && saved.items[i];
+  if (!s || (s.name || '').trim() !== (it.name || '').trim() || (s.size || '') !== (it.size || '')) return '';
+  const l = lots.find((x) => x.i === i);
+  if (!l) return '';
+  if (l.done) return '다 썼어요로 정리했어요';
+  const amt = (v) => T.amountText(v, l.kind, l.unit);
+  if (l.kind === 'pt') return l.used > 0 ? `약 ${Math.round(l.used * 100)}% 썼어요` : '아직 안 썼어요';
+  if (!(l.used > 0)) return '아직 안 썼어요';
+  return l.left > l.amount * 0.001 ? `쓴 ${amt(l.used)} · 남은 ${amt(l.left)}` : `다 썼어요 (쓴 ${amt(l.used)})`;
+}
+
 export function renderItemList() {
+  const saved = F.isNew ? null : S.getPurchase(F.d.id);
+  const lots = saved ? T.pantryAll().filter((l) => l.pid === F.d.id) : [];
   $('#item-list', sheet).innerHTML = F.d.items
     .map(
       (it, i) => `<div class="item-row" data-i="${i}">
@@ -1163,6 +1181,10 @@ export function renderItemList() {
       <input class="input sz" data-item="size" value="${esc(it.size || '')}" placeholder="500g" aria-label="용량이나 개수 (예: 500g, 6입)" maxlength="20">
       <span class="pr-cell"><input class="input num pr" data-item="price" inputmode="numeric" value="${fmt(it.price)}" placeholder="0" aria-label="품목 가격"><small data-unit>${esc(T.unitPrice(it.price, it.size))}</small></span>
       <button type="button" class="icon-btn plain sm" data-action="del-item" aria-label="품목 삭제">${svg(P.close, 14)}</button>
+      ${(() => {
+        const u = itemUse(it, i, lots, saved);
+        return u ? `<div class="item-left" data-itemleft>${esc(u)}</div>` : '';
+      })()}
     </div>`,
     )
     .join('');

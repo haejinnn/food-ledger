@@ -185,6 +185,11 @@ sheet.addEventListener('input', (e) => {
     if (el.dataset.item === 'name') it.name = el.value;
     else if (el.dataset.item === 'size') it.size = el.value;
     else it.price = num(el.value);
+    // 이름·용량을 고치면 다른 품목이 되니 쓴 양 안내는 숨겨요
+    if (el.dataset.item !== 'price') {
+      const ul = row.querySelector('[data-itemleft]');
+      if (ul) ul.hidden = true;
+    }
     row.querySelector('[data-unit]').textContent = T.unitPrice(it.price, it.size);
     return refreshForm();
   }

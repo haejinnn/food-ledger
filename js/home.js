@@ -468,8 +468,8 @@ export function gapBox(gaps, ok) {
     ? `<p class="gap-ok">${svg(P.check, 12, 3)}탄단지 비율이 목표에 맞아요 <small class="muted">탄 ${sharePct(ok.share.c)} : 단 ${sharePct(ok.share.p)} : 지 ${sharePct(ok.share.f)} · 목표 ${ok.want.join(':')}</small></p>`
     : '';
   const chip = (f, g) => {
-    const body = `<i>${SRC_LABEL[f.src]}</i>${esc(f.name)} ${esc(f.amount)} <small>+${f.add}g</small>`;
-    const title = `${f.name} ${f.amount} · ${g.label} +${f.add}g · ${fmt(f.kcal)}kcal`;
+    const body = `<i>${SRC_LABEL[f.src]}</i>${esc(f.name)} ${esc(f.amount)}${f.left ? ` <small class="lf">/ 남은 ${esc(f.left)}</small>` : ''} <small>+${f.add}g</small>`;
+    const title = `${f.name} ${f.amount}${f.left ? ` (냉장고 남은 ${f.left})` : ''} · ${g.label} +${f.add}g · ${fmt(f.kcal)}kcal`;
     if (f.src === 'batch') return `<button type="button" class="gchip batch" data-action="eat-batch" data-id="${esc(f.id)}" title="${esc(title)}" aria-label="${esc(title)}, 한 끼 먹기">${body}</button>`;
     if (f.src === 'idea') return `<button type="button" class="gchip idea" data-action="gap-shop" data-val="${esc(f.name)}" title="${esc(title)}" aria-label="${esc(title)}, 장보기에 추가">${body}<b aria-hidden="true">+장보기</b></button>`;
     return `<span class="gchip fridge" title="${esc(title)}">${body}</span>`;

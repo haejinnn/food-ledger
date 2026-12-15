@@ -1075,3 +1075,8 @@ details.fold > summary .fold-sum { flex: 1; min-width: 0; text-align: right; whi
 .td-ideas .pill small { color: var(--muted); font-weight: 400; }
 .ing-suggest .pill small.none { color: var(--warn); }
 .prep-ings .left { margin-left: 4px; font-size: var(--t-xs); color: var(--muted); }
+
+/* 구매 품목: 쓴 양 · 남은 양 */
+.item-left { grid-column: 1 / -1; font-size: var(--t-xs); color: var(--accent); padding: 0 2px 4px; }
+.item-left[hidden] { display: none; }
+.gchip small.lf { color: var(--muted); font-weight: 400; }

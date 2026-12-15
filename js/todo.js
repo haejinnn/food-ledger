@@ -295,7 +295,7 @@ export function renderShopEdit() {
         return `<li class="${it.done ? 'on' : ''}"><span class="nm">${it.done ? `${svg(P.check, 12, 3)} ` : ''}${esc(it.name)}</span>${w ? `<span class="st dup">${esc(dayTitle(w))}에도 있어요</span>` : ''}${del(it, i)}</li>`;
       }
       const x = ps[i];
-      const left = x.have ? x.lots.map((l) => T.amountText(l.left, l.kind, l.unit)).join(' + ') : '';
+      const left = x.have ? PL.leftSumText(x.lots) : '';
       return `<li class="ing-st ${x.have ? 'have' : 'need'}"><span class="nm"><span class="dot" aria-hidden="true"></span>${esc(it.name)}</span><span class="st">${x.have ? `있어요 · ${esc(left)}` : '사야 해요'}</span>${del(it, i)}</li>`;
     })
     .join('');

@@ -461,10 +461,14 @@ test('냉장고 남은 양: 이름으로 찾아 글자로, 재료 줄 안내(남
   assert.equal(PL.leftText('우유', lots), '900ml'); // 한쪽이 다른 쪽을 품으면 같은 재료
   assert.equal(PL.leftText('계란', lots), '24구');
   assert.equal(PL.leftText('두부', lots), '');
-  assert.equal(PL.ingLeft({ name: '닭가슴살', size: '1kg', used: 300 }, lots).text, '냉장고 남은 800g');
+  assert.equal(PL.ingLeft({ name: '닭가슴살', size: '1kg' }, lots).text, '냉장고 남은 800g'); // 쓴 양을 안 적었으면 남은 양만
+  assert.equal(PL.ingLeft({ name: '닭가슴살', size: '1kg', used: 300 }, lots).text, '냉장고 남은 800g → 쓰고 나면 500g');
+  assert.equal(PL.ingLeft({ name: '닭가슴살', size: '1kg', used: 300 }, lots, { saved: true }).text, '이 기록 전 냉장고 800g → 쓰고 나면 500g');
+  assert.equal(PL.ingLeft({ name: '닭가슴살', size: '1kg', used: 800 }, lots).text, '냉장고 남은 800g → 다 써요');
   const warn = PL.ingLeft({ name: '닭가슴살', size: '1kg', used: 900 }, lots);
   assert.equal(warn.warn, true);
   assert.equal(warn.text, '냉장고에는 800g만 남았어요');
+  assert.equal(PL.ingLeft({ name: '닭가슴살', size: '1kg', used: 900 }, lots, { saved: true }).text, '이 기록 전 냉장고에는 800g만 있었어요');
   assert.equal(PL.ingLeft({ name: '두부', size: '300g' }, lots).none, true);
   assert.equal(PL.ingLeft({ name: '두부' }, []).text, ''); // 냉장고가 비어 있으면 안내하지 않아요
   assert.equal(PL.ingLeft({ name: '' }, lots).text, '');

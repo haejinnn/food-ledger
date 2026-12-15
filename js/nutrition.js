@@ -3,7 +3,7 @@
 import { INGREDIENTS, DISHES, DB_VERSION } from './foods.js';
 export { DB_VERSION };
 import { foods, getBatch, prefs, workouts, water, steps } from './store.js';
-import { parseSize, sum, mealsOn, mealsIn, addDays, daysInMonth, parse } from './stats.js';
+import { parseSize, amountText, sum, mealsOn, mealsIn, addDays, daysInMonth, parse } from './stats.js';
 
 const norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
 const r1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
@@ -759,7 +759,7 @@ export function gapFoods(gap, { lots = [], batches = [] } = {}, limit = 3, fromF
     seen.add(food.name);
     const m = pf.grams / 100;
     if (food[k] * m < MIN_ADD[k]) continue;
-    out.push({ name: l.name, src: 'fridge', amount: pf.text, add: Math.round(food[k] * m), kcal: Math.round(food.kcal * m), score: rich(food), age: l.age || 0 });
+    out.push({ name: l.name, src: 'fridge', amount: pf.text, left: amountText(l.left, l.kind, l.unit), add: Math.round(food[k] * m), kcal: Math.round(food.kcal * m), score: rich(food), age: l.age || 0 });
   }
   // 그 영양소가 풍부한 순, 같으면 오래된 것부터
   out.sort((a, b) => b.score - a.score || b.age - a.age);

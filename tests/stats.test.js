@@ -429,3 +429,15 @@ test('재료 고르기: 냉장고에 남은 재료를 남은 양과 함께 먼�
   purchase({ date: '2026-12-05', items: [{ name: '닭가슴살', size: '1kg', price: 11000 }] });
   assert.equal(by(T.pickableItems(), '닭가슴살').left, 1600);
 });
+
+test('구매 품목마다 쓴 양·남은 양: 어느 구매의 몇 번째 품목인지로 찾아요', () => {
+  freshUser();
+  const p = purchase({ date: '2026-12-01', items: [{ name: '감자', size: '1kg', price: 4000 }, { name: '당근', size: '500g', price: 2000 }] });
+  meal({ date: '2026-12-02', type: 'home', ingredients: [{ name: '감자', size: '1kg', price: 4000, used: 400 }] });
+  const lots = T.pantryAll().filter((l) => l.pid === p.id);
+  const by = (i) => lots.find((l) => l.i === i);
+  assert.equal(by(0).used, 400);
+  assert.equal(by(0).left, 600);
+  assert.equal(by(1).used, 0);
+  assert.equal(by(1).left, 500);
+});
